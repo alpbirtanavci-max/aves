@@ -2245,9 +2245,9 @@ const yedekPlan = YEDEK.planla(yedekPaket, {
 const yedekDurum = Object.fromEntries(yedekPlan.kayitlar.map(k => [k.id + ':' + k.durum, true]));
 test('yedek doğrulama: sağlam paket geçer, değiştirilmiş/yabancı/özetsiz paket reddedilir',
   yedekDogru.ok && !yedekBozuk.ok && /değiştirilmiş/.test(yedekBozuk.hata) && !yedekYabanci.ok && !yedekHashsiz.ok);
-test('yedek planı: yalnız cihazda olmayan, görünür, FR.65 kayıtları geri yüklenebilir',
-  yedekPlan.yuklenebilirSayisi === 2 && yedekDurum['a:geri_yuklenebilir'] && yedekDurum['f:geri_yuklenebilir'] &&
-  yedekDurum['b:zaten_var'] && yedekDurum['c:desteklenmiyor'] && yedekDurum['d:silme_bekliyor'] && yedekDurum['e:yetki'] &&
+test('yedek planı: yalnız cihazda olmayan ve görünür kayıtlar (Modül G dahil) geri yüklenebilir',
+  yedekPlan.yuklenebilirSayisi === 3 && yedekDurum['a:geri_yuklenebilir'] && yedekDurum['f:geri_yuklenebilir'] &&
+  yedekDurum['b:zaten_var'] && yedekDurum['c:geri_yuklenebilir'] && yedekDurum['d:silme_bekliyor'] && yedekDurum['e:yetki'] &&
   yedekDurum['a:tekrar'] && yedekPlan.kayitlar.some(k => k.durum === 'gecersiz'));
 test('yedek geçmişi yalnız ilgili denetime ait satırları verir', YEDEK.gecmisSatirlari(yedekPaket, 'a').length === 1 && YEDEK.gecmisSatirlari(yedekPaket, 'zz').length === 0);
 test('geri yükleme arayüzü: modül çevrimdışı pakette, düğme listede, var olan kayıt ezilmiyor',

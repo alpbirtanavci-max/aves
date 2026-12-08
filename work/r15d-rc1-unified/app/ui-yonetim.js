@@ -44,7 +44,15 @@ async function yedekDosyasiIndir(dosyaAdi, nesne) {
   await dosyaIndir(new File([JSON.stringify(nesne, null, 2)], dosyaAdi, { type: 'application/json' }));
 }
 
-// Yedek: seçilen denetimlerin cihazdaki tüm verisi (fotoğraf dosyaları hariç).
+async function blobBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let ham = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) ham += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(ham);
+}
+const base64Blob = (veri, tip) => new Blob([Uint8Array.from(atob(veri), c => c.charCodeAt(0))], { type: tip || 'image/jpeg' });
+
+// Yedek: seçilen denetimlerin cihazdaki tüm verisi ve sunucuya henüz gitmemiş fotoğraflar.
 async function yedekPaketiOlustur(idler) {
   const secili = new Set(idler);
   const denetimler = (await DB.all('denetimler')).filter(item => secili.has(item.id) && denetimGorunebilirMi(item));
@@ -52,13 +60,19 @@ async function yedekPaketiOlustur(idler) {
   const saha = (await DB.all('saha')).filter(row => gecerli.has(row.denetim_id));
   const gecmis = (await DB.all('gecmis')).filter(row => gecerli.has(row.denetim_id));
   const bekleyen = (await DB.outboxAll()).filter(item => gecerli.has(item.inspection_id));
-  const fotografSayisi = (await DB.all('fotograflar')).filter(foto => gecerli.has(foto.denetim_id) && !foto.deleted_at).length;
+  const cihazFotograflari = (await DB.all('fotograflar')).filter(foto => gecerli.has(foto.denetim_id) && !foto.deleted_at);
+  const fotografSayisi = cihazFotograflari.length;
+  const fotograflar = [];
+  for (const foto of cihazFotograflari.filter(f => f.sync_status === 'pending' && f.blob)) {
+    const { blob, ...bilgi } = foto;
+    fotograflar.push({ ...bilgi, veri_base64: await blobBase64(blob) });
+  }
   const govde = {
     format: 'aves-cihaz-yedek', surum: 1,
     olusturuldu: new Date().toISOString(), uygulama: APP_VERSION,
     olusturan: Profile.email || API.email || null,
-    not: 'Fotoğraf dosyaları bu yedeğe dahil değildir; fotoğraflar Fotoğraf Arşivi (ZIP) ile ayrıca indirilir.',
-    fotograf_sayisi: fotografSayisi,
+    not: 'Yalnız sunucuya henüz gönderilmemiş fotoğraflar bu yedeğe dahildir; gönderilenler sunucudadır.',
+    fotograf_sayisi: fotografSayisi, fotograflar,
     denetimler, saha_kontrol: saha, gecmis, bekleyen_senkron: bekleyen,
   };
   return { ...govde, paket_hash: await sha256Hex(stableStringify(govde)) };
@@ -230,8 +244,21 @@ async function cihazDurumlariniGoster() {
   }
 }
 
-// Yedek dosyasından geri yükleme: yalnız cihazda olmayan FR.65 kayıtları eklenir; var olan hiçbir kayıt ezilmez.
-// Eklenen kayıt normal "yeni kayıt" gibi sunucuya gönderilir (var olan satır sunucuda da ezilmez).
+// Yedek dosyasından geri yükleme: yalnız cihazda olmayan kayıtlar eklenir; cihazdaki hiçbir kayıt ezilmez.
+// FR.65 kaydı "yeni kayıt" gibi gönderilir (sunucuda varsa ezilmez). Modül G'de yerel kopya geri konur ve
+// yalnız yedek alındığında gönderilmemiş olan işlemler kuyruğa döner; gönderilmiş cevaplarda sunucu esastır.
+async function modulGGeriYukle(paket, d) {
+  const bekleyen = (Array.isArray(paket.bekleyen_senkron) ? paket.bekleyen_senkron : [])
+    .filter(item => item && item.inspection_id === d.id).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  for (const { seq, ...item } of bekleyen) {
+    if (item.sync_status === 'sending' || item.sync_status === 'retry') item.sync_status = 'pending';
+    await DB.outboxAdd(item);
+  }
+  const satirlar = (Array.isArray(paket.saha_kontrol) ? paket.saha_kontrol : []).filter(row => row && row.denetim_id === d.id && row.id);
+  if (satirlar.length) await DB.putAll('saha', satirlar);
+  await DB.put('denetimler', d); // en son: yarıda kalırsa kayıt "yok" görünür ve geri yükleme tekrarlanabilir
+}
+
 async function yedekGeriYuklemePlani(paket) {
   const yerel = await DB.all('denetimler');
   const bekleyenSilme = new Set((await DB.outboxAll()).filter(item => item.op === 'delete' && item.table === 'denetimler')
@@ -253,10 +280,16 @@ async function yedekGeriYukle(paket, secilenIdler) {
     const d = JSON.parse(JSON.stringify(kayit.denetim));
     const silinenler = (await DB.kvGet('deleted_ids')) || [];
     if (silinenler.includes(d.id)) await DB.kvSet('deleted_ids', silinenler.filter(x => x !== d.id));
-    await localWrite('denetimler', d, 'denetimler', { insert_only: true });
     for (const row of AVES_YEDEK.gecmisSatirlari(paket, d.id)) await DB.put('gecmis', row);
+    for (const { veri_base64: veri, ...foto } of (Array.isArray(paket.fotograflar) ? paket.fotograflar : [])) {
+      if (foto.denetim_id !== d.id || !foto.id || !veri || await DB.get('fotograflar', foto.id)) continue;
+      await DB.put('fotograflar', { ...foto, blob: base64Blob(veri, foto.mime_type), sync_status: 'pending' });
+    }
+    if (fr65SahaKaydiMi(d)) await localWrite('denetimler', d, 'denetimler', { insert_only: true });
+    else await modulGGeriYukle(paket, d);
     eklenen++;
   }
+  if (eklenen) { await Sync.updatePill(); Sync.schedulePush(); }
   return eklenen;
 }
 
@@ -268,7 +301,7 @@ function yedekGeriYuklemeGoster() {
       <button class="close" aria-label="Kapat">×</button>
       <h3>Yedekten geri yükle</h3>
       <div id="geriIcerik">
-        <p class="backup-note">Daha önce “Yedek al” ile indirdiğiniz .json dosyasını seçin. Yalnız bu cihazda bulunmayan B / E / H1 kayıtları eklenir; cihazdaki hiçbir kayıt değiştirilmez.</p>
+        <p class="backup-note">Daha önce “Yedek al” ile indirdiğiniz .json dosyasını seçin. Yalnız bu cihazda bulunmayan kayıtlar eklenir; cihazdaki hiçbir kayıt değiştirilmez. Modül G’de yedek alındığında gönderilmemiş cevaplar sunucuya yeniden gönderilir.</p>
         <input type="file" id="geriDosya" accept=".json,application/json">
       </div>
     </div>`;
@@ -288,7 +321,7 @@ function yedekGeriYuklemeGoster() {
     const plan = await yedekGeriYuklemePlani(paket);
     icerik.innerHTML = `<div class="backup-list">${plan.kayitlar.map((k, i) => `<label class="backup-row"><input type="checkbox" class="geri-sec" value="${esc(k.id || '')}" ${k.yuklenebilir ? 'checked' : 'disabled'}><span><b>${esc(k.denetim?.musteri_unvani || 'Firma yok')}</b><small>${esc(k.denetim?.asansor_seri_no || '')} · ${esc(k.denetim?.modul || '')} · ${esc(k.neden)}</small></span></label>`).join('')}</div>
         <button class="btn btn-primary" id="geriYukle" ${plan.yuklenebilirSayisi ? '' : 'disabled'}>Seçilenleri geri yükle</button>
-        <small class="backup-note">Yedek ${esc(String(paket.olusturuldu || '').slice(0, 10))} tarihli. Fotoğraf dosyaları yedekte yoktur.</small>`;
+        <small class="backup-note">Yedek ${esc(String(paket.olusturuldu || '').slice(0, 10))} tarihli. Gönderilmemiş fotoğraflar: ${(paket.fotograflar || []).length}.</small>`;
     const dugme = icerik.querySelector('#geriYukle');
     const kutular = [...icerik.querySelectorAll('.geri-sec:not([disabled])')];
     const yenile = () => {

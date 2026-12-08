@@ -62,8 +62,15 @@ async function fotografYukle(foto) {
   return true;
 }
 
-async function bekleyenFotograflariYukle() {
-  if (!navigator.onLine) return;
+// Zamanlayıcı, eşitleme ve ekran açılışı aynı anda çağırabilir; tek yükleme turu çalışır.
+let fotoYuklemeTuru = null;
+function bekleyenFotograflariYukle() {
+  if (!fotoYuklemeTuru) fotoYuklemeTuru = fotograflariSirayaYukle().finally(() => { fotoYuklemeTuru = null; });
+  return fotoYuklemeTuru;
+}
+
+async function fotograflariSirayaYukle() {
+  if (!navigator.onLine || !API.loggedIn) return;
   const all = await DB.all('fotograflar');
   let degisti = false;
   const demoIdleri = new Set(await AVES_DEMO.idler());
