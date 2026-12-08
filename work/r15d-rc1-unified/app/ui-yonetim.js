@@ -247,15 +247,42 @@ async function cihazDurumlariniGoster() {
 // Yedek dosyasından geri yükleme: yalnız cihazda olmayan kayıtlar eklenir; cihazdaki hiçbir kayıt ezilmez.
 // FR.65 kaydı "yeni kayıt" gibi gönderilir (sunucuda varsa ezilmez). Modül G'de yerel kopya geri konur ve
 // yalnız yedek alındığında gönderilmemiş olan işlemler kuyruğa döner; gönderilmiş cevaplarda sunucu esastır.
-async function modulGGeriYukle(paket, d) {
+// Yedekten sonra sunucuda değişmiş cevaplar yeniden gönderilmez (kopyaları yedek dosyasında durur).
+let sonGeriYuklemeAtlanan = [];
+
+async function modulGGonderilecekler(paket, d) {
   const bekleyen = (Array.isArray(paket.bekleyen_senkron) ? paket.bekleyen_senkron : [])
     .filter(item => item && item.inspection_id === d.id).sort((a, b) => (a.seq || 0) - (b.seq || 0));
-  for (const { seq, ...item } of bekleyen) {
+  const sonuc = { islemler: [], atlanan: [], sunucuSatirlari: new Map() };
+  if (!bekleyen.length) return sonuc;
+  if (!navigator.onLine || !API.loggedIn) return null; // sunucudakiyle karşılaştırılamadan gönderilmez
+  const satirlar = new Map((await API.selectPaged('saha_kontrol', `select=id,durum,aciklama,olcum_degerleri,updated_at&denetim_id=eq.${d.id}&order=id.asc`)).map(r => [r.id, r]));
+  const [denetim] = await API.select('denetimler', `select=id,denetim_durumu,seri_numaralari,updated_at&id=eq.${d.id}`);
+  const yedekZamani = Date.parse(paket.olusturuldu || '') || 0;
+  const ayni = (a, b, alanlar) => alanlar.every(k => stableStringify(a[k] ?? null) === stableStringify(b[k] ?? null));
+  for (const item of bekleyen) {
+    const tablo = item.table;
+    if (item.insert_only || item.conditional_update || item.op === 'delete' || !['saha_kontrol', 'denetimler'].includes(tablo)) { sonuc.islemler.push(item); continue; }
+    const alanlar = tablo === 'saha_kontrol' ? ['durum', 'aciklama', 'olcum_degerleri'] : ['denetim_durumu', 'seri_numaralari'];
+    const gonder = [];
+    for (const row of [].concat(item.rows || [])) {
+      const sunucuda = tablo === 'saha_kontrol' ? satirlar.get(row.id) : denetim;
+      if (!sunucuda || (Date.parse(sunucuda.updated_at || '') || 0) <= yedekZamani) { gonder.push(row); continue; }
+      if (tablo === 'saha_kontrol') sonuc.sunucuSatirlari.set(row.id, sunucuda);
+      if (!ayni(row, sunucuda, alanlar)) sonuc.atlanan.push({ madde: row.madde_id || 'denetim bilgisi', yedekteki: row.durum || row.denetim_durumu || '' });
+    }
+    if (gonder.length) sonuc.islemler.push({ ...item, rows: Array.isArray(item.rows) ? gonder : gonder[0] });
+  }
+  return sonuc;
+}
+
+async function modulGGeriYukle(paket, d, gonderilecek) {
+  for (const { seq, ...item } of gonderilecek.islemler) {
     if (item.sync_status === 'sending' || item.sync_status === 'retry') item.sync_status = 'pending';
     await DB.outboxAdd(item);
   }
   const satirlar = (Array.isArray(paket.saha_kontrol) ? paket.saha_kontrol : []).filter(row => row && row.denetim_id === d.id && row.id);
-  if (satirlar.length) await DB.putAll('saha', satirlar);
+  if (satirlar.length) await DB.putAll('saha', satirlar.map(row => ({ ...row, ...gonderilecek.sunucuSatirlari.get(row.id) })));
   await DB.put('denetimler', d); // en son: yarıda kalırsa kayıt "yok" görünür ve geri yükleme tekrarlanabilir
 }
 
@@ -275,9 +302,16 @@ async function yedekGeriYukle(paket, secilenIdler) {
   const secili = new Set(secilenIdler);
   const plan = await yedekGeriYuklemePlani(paket); // yükleme anında yeniden denetlenir
   let eklenen = 0;
+  sonGeriYuklemeAtlanan = [];
   for (const kayit of plan.kayitlar) {
     if (!kayit.yuklenebilir || !secili.has(kayit.id)) continue;
     const d = JSON.parse(JSON.stringify(kayit.denetim));
+    let gonderilecek = null;
+    if (!fr65SahaKaydiMi(d)) {
+      gonderilecek = await modulGGonderilecekler(paket, d);
+      if (!gonderilecek) { toast('Gönderilmemiş cevap içeren Modül G yedeği internet varken geri yüklenir'); continue; }
+      sonGeriYuklemeAtlanan.push(...gonderilecek.atlanan);
+    }
     const silinenler = (await DB.kvGet('deleted_ids')) || [];
     if (silinenler.includes(d.id)) await DB.kvSet('deleted_ids', silinenler.filter(x => x !== d.id));
     for (const row of AVES_YEDEK.gecmisSatirlari(paket, d.id)) await DB.put('gecmis', row);
@@ -286,7 +320,7 @@ async function yedekGeriYukle(paket, secilenIdler) {
       await DB.put('fotograflar', { ...foto, blob: base64Blob(veri, foto.mime_type), sync_status: 'pending' });
     }
     if (fr65SahaKaydiMi(d)) await localWrite('denetimler', d, 'denetimler', { insert_only: true });
-    else await modulGGeriYukle(paket, d);
+    else await modulGGeriYukle(paket, d, gonderilecek);
     eklenen++;
   }
   if (eklenen) { await Sync.updatePill(); Sync.schedulePush(); }
@@ -335,9 +369,11 @@ function yedekGeriYuklemeGoster() {
       dugme.disabled = true;
       try {
         const eklenen = await yedekGeriYukle(paket, kutular.filter(kutu => kutu.checked).map(kutu => kutu.value));
-        toast(eklenen ? `${eklenen} denetim geri yüklendi` : 'Geri yüklenecek kayıt kalmadı');
-        close();
+        toast(eklenen ? `${eklenen} denetim geri yüklendi` : 'Hiçbir kayıt geri yüklenmedi');
         showList();
+        if (!sonGeriYuklemeAtlanan.length) { close(); return; }
+        icerik.innerHTML = `<p class="backup-note">Aşağıdaki cevaplar yedekten sonra sunucuda değiştiği için <b>gönderilmedi</b>; sunucudaki cevap geçerli. Yedek dosyasını saklayın.</p>
+          <div class="backup-list">${sonGeriYuklemeAtlanan.map(a => `<div class="backup-row"><span><b>${esc(a.madde)}</b><small>Yedekteki: ${esc(a.yedekteki || 'boş')}</small></span></div>`).join('')}</div>`;
       } catch (error) {
         console.error('Geri yükleme başarısız', error);
         toast('Geri yükleme tamamlanamadı; cihazdaki kayıtlar değişmedi');

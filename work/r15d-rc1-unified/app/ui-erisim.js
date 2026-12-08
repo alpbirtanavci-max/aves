@@ -66,6 +66,8 @@ async function erisimPaneliCiz() {
     return liste.map(m => `<option value="${esc(m.email)}" data-ad="${esc(m.ad_soyad || m.email)}">${esc(m.ad_soyad || m.email)}</option>`).join('');
   };
   const zaman = iso => (iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '-');
+  // Yeniden çizim, yöneticinin seçtiği mühendisi sıfırlamasın.
+  const secimler = new Map([...panel.querySelectorAll('[data-talep]')].map(satir => [satir.dataset.talep, satir.querySelector('select').selectedOptions[0]]));
   panel.innerHTML = `
     ${talepler.length ? `<h3>Takip talepleri</h3>${talepler.map(t => `<div class="sync-review-row" data-talep="${esc(t.id)}">
       <b>${esc(t.kaynak_etiketi || 'Denetim')}</b><small>İsteyen: ${esc(t.isteyen_ad || t.isteyen_email)}</small>
@@ -77,6 +79,14 @@ async function erisimPaneliCiz() {
       <b>${esc(d.musteri_unvani || 'Firma yok')} · ${esc(d.asansor_seri_no || '-')}</b>
       <small>${esc(d.olusturan_ad || d.olusturan_email || '')} · açıldı ${esc(zaman(d.created_at))} · son eşitleme ${esc(zaman(d.updated_at))} · ${Number(d.cevap_sayisi) || 0} cevap · ${Number(d.foto_sayisi) || 0} fotoğraf</small>
       <button type="button" class="btn btn-ghost" data-devam-sil="${esc(d.id)}">Sil</button></div>`).join('')}` : ''}`;
+
+  panel.querySelectorAll('[data-talep]').forEach(satir => {
+    const onceki = secimler.get(satir.dataset.talep);
+    if (!onceki) return;
+    const sec = satir.querySelector('select');
+    if (![...sec.options].some(o => o.value === onceki.value)) sec.add(onceki);
+    sec.value = onceki.value;
+  });
 
   panel.querySelectorAll('[data-talep-onay], [data-talep-ret]').forEach(dugme => { dugme.onclick = async () => {
     const id = dugme.dataset.talepOnay || dugme.dataset.talepRet;
@@ -132,7 +142,7 @@ async function cihaziSahiplen() {
 }
 
 async function cihazKontrol() {
-  if (!navigator.onLine || !API.loggedIn) return cihazPasifMi();
+  if (!navigator.onLine || !API.loggedIn) { const pasif = await cihazPasifMi(); cihazBandiCiz(pasif); return pasif; }
   try {
     const kayit = await aktifCihazKaydi();
     if (!kayit) { await cihaziSahiplen(); return false; }

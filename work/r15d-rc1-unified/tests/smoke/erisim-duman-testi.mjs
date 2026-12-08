@@ -35,10 +35,24 @@ try {
   await report.step('24 saat: süresi dolmayan düzeltmeye açılabilir, dolan açılamaz ve yazılamaz', async () => {
     await until(() => m.page.evaluate(async () => !!(await DB.get('denetimler', 'eski-biten'))), 'kayıtlar inmedi');
     const r = await m.page.evaluate(async () => {
+      await erisimBilgisiniYenile();
       const yeni = await DB.get('denetimler', 'yeni-biten'), eski = await DB.get('denetimler', 'eski-biten');
       return [canReopenDenetim(yeni), canReopenDenetim(eski), canEditDenetim({ ...eski, denetim_durumu: 'Gözden Geçirme' })];
     });
     assert.deepEqual(r, [true, false, false]);
+  });
+
+  await report.step('sunucu kuralı kurulu değilken eski davranış sürer; başkasına atanan takibi ilk denetçi açamaz', async () => {
+    const r = await m.page.evaluate(async () => {
+      const eski = await DB.get('denetimler', 'eski-biten'), yeni = await DB.get('denetimler', 'yeni-biten');
+      const atanmis = { ...yeni, takip_atanan_email: 'baska@test.local' };
+      const asil = erisimDurumu;
+      erisimDurumu = { etkin: false, devamEden: [], talepler: [] };
+      const kuralYok = canReopenDenetim(eski);
+      erisimDurumu = asil;
+      return [kuralYok, canReopenDenetim(atanmis)];
+    });
+    assert.deepEqual(r, [true, false]);
   });
 
   await report.step('takip: onay yokken yalnız istenir; onaydan sonra oluşturulabilir', async () => {
@@ -71,6 +85,15 @@ try {
       return (await DB.outboxAll()).map(i => i.sync_status || 'pending');
     });
     assert.deepEqual(durumlar, ['pending']);
+  });
+
+  await report.step('tek cihaz: pasif cihaz sunucuyu sürekli yoklamaz', async () => {
+    await m.page.evaluate(() => Sync.schedulePush(50));
+    await m.page.waitForTimeout(500);
+    const say = () => m.fake.log.filter(e => e.path === '/rest/v1/aktif_cihaz').length;
+    const once = say();
+    await m.page.waitForTimeout(12000);
+    assert.ok(say() - once <= 1, `12 sn içinde ${say() - once} yoklama`);
   });
 
   await report.step('tek cihaz: "Bu cihazda devam et" ile bekleyen kayıt gönderilir', async () => {
@@ -143,6 +166,14 @@ try {
   await report.step('yönetici takip talebini mühendis seçerek onaylar', async () => {
     y.fake.tables.takip_talepleri.push({ id: 't1', kaynak_denetim_id: 'biten', kaynak_etiketi: 'Firma biten', isteyen_email: muhendis.email, isteyen_ad: muhendis.ad_soyad, durum: 'bekliyor' });
     await y.page.evaluate(async () => { await Sync.full(); await showList(); });
+    await y.page.waitForSelector('[data-talep="t1"] select');
+    await y.page.evaluate(async () => {
+      const sec = document.querySelector('[data-talep="t1"] select');
+      sec.add(new Option('İkinci Mühendis', 'ikinci@test.local')); sec.value = 'ikinci@test.local';
+      erisimDurumu.talepler.length; await erisimPaneliCiz();
+    });
+    assert.equal(await y.page.evaluate(() => document.querySelector('[data-talep="t1"] select').value), 'ikinci@test.local', 'yeniden çizim seçimi sıfırladı');
+    await y.page.evaluate(() => { const s = document.querySelector('[data-talep="t1"] select'); s.value = 'muhendis@test.local'; });
     await y.page.click('[data-talep-onay="t1"]');
     await until(async () => y.fake.tables.takip_talepleri[0].durum === 'onaylandi', 'onaylanmadı');
     assert.equal(y.fake.tables.takip_talepleri[0].atanan_email, muhendis.email);

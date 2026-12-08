@@ -116,7 +116,7 @@ export function createFakeSupabase({ profile, now = () => new Date().toISOString
       }
       if (rpc[1] === 'aves_denetim_sil') {
         const k = tables.denetimler.findIndex(d => d.id === arg.p_id);
-        if (!yonetim || k < 0) return route.fulfill(json(403, { message: 'yetki yok' }));
+        if (!yonetim || k < 0 || tables.denetimler[k].ilk_tamamlanma_at) return route.fulfill(json(403, { message: 'yetki yok' }));
         tables.denetimler.splice(k, 1);
         return route.fulfill(json(200, null));
       }

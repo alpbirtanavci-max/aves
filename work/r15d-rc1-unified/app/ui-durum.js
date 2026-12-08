@@ -211,16 +211,18 @@ const duzeltmeSuresiDoldu = (d) => {
 };
 const takipAtananMi = (d) => normEmail(d.takip_atanan_email) === normEmail(Profile.email);
 // Takip başkasına atanmışsa yalnız atanan yazar.
-const sahipYazabilirMi = (d) => denetimSahibiMi(d) && (!d.takip_atanan_email || takipAtananMi(d));
+const sahipYazabilirMi = (d) => denetimSahibiMi(d) && (!erisimDurumu.etkin || !d.takip_atanan_email || takipAtananMi(d));
+// Sunucuda kural kurulu değilken uygulama da kısıtlamaz.
+const duzeltmeKapali = (d) => erisimDurumu.etkin && !Profile.canSeeAllInspections && duzeltmeSuresiDoldu(d);
 const denetimGorunebilirMi = (d) => !!d && (denetimSahibiMi(d) || takipAtananMi(d) ||
   (Profile.canSeeAllInspections && (!erisimDurumu.etkin || d.denetim_durumu === 'Çalışma Tamamlandı' || !!d.ilk_tamamlanma_at)));
 const canEditDenetim = (d) => !!d && d.denetim_durumu !== 'Çalışma Tamamlandı' &&
-  (Profile.canSeeAllInspections || !duzeltmeSuresiDoldu(d)) && (
+  !duzeltmeKapali(d) && (
   Profile.isAdmin || sahipYazabilirMi(d) || takipAtananMi(d) ||
   (Profile.isTechnicalManager && d.denetim_durumu === 'Gözden Geçirme' && normEmail(d.duzeltme_baslatan_email) === normEmail(Profile.email))
 );
 const canReopenDenetim = (d) => !!d && d.denetim_durumu === 'Çalışma Tamamlandı' &&
-  (Profile.canCorrectInspections || (denetimSahibiMi(d) && !duzeltmeSuresiDoldu(d)));
+  (Profile.canCorrectInspections || (sahipYazabilirMi(d) && !duzeltmeKapali(d)));
 const takipOnayi = (d) => erisimDurumu.talepler.find(t => t.kaynak_denetim_id === d.id && t.durum === 'onaylandi' && normEmail(t.isteyen_email) === normEmail(Profile.email));
 const takipKaynagiUygunMu = (d) => {
   if (!d || d.denetim_durumu !== 'Çalışma Tamamlandı' || !Profile.canCreate ||

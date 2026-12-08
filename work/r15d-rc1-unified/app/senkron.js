@@ -486,6 +486,7 @@ const Sync = (() => {
       await pushOutbox();
       await pdfGonder();
       await fotoGonder();
+      if (typeof cihazPasifMi === 'function' && await cihazPasifMi()) return; // devralınana kadar yeniden denenmez
       const retryableItems = (await DB.outboxAll()).filter(item =>
         !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
       );

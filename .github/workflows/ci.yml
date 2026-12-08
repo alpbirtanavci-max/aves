@@ -98,10 +98,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSER: webkit
         run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
-      - name: Yedek ve fotograf duman testi (WebKit)
-        env:
-          PLAYWRIGHT_BROWSER: webkit
-        run: node work/r15d-rc1-unified/tests/smoke/yedek-foto-duman-testi.mjs
+      # Yedek/fotograf testi burada yok: Playwright WebKit gecici profilde IndexedDB'ye Blob yazamiyor.
       - name: Zayif sinyalde acilis (service worker) (WebKit)
         env:
           PLAYWRIGHT_BROWSER: webkit

@@ -54,7 +54,7 @@ async function fotografYukle(foto) {
     method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: foto.blob,
   });
   if (!upload.ok) throw new Error(`Fotoğraf yüklenemedi (${upload.status})`);
-  const meta = { ...foto, blob: undefined, sync_status: undefined };
+  const meta = { ...foto, blob: undefined, sync_status: undefined, deneme: undefined, sonraki_deneme: undefined };
   await API.upsert('denetim_fotograflari', meta);
   foto.blob = undefined;
   foto.sync_status = 'synced';
@@ -75,7 +75,17 @@ async function fotograflariSirayaYukle() {
   let degisti = false;
   const demoIdleri = new Set(await AVES_DEMO.idler());
   for (const foto of all.filter(f => f.sync_status === 'pending' && f.blob && !demoIdleri.has(f.denetim_id))) {
-    try { await fotografYukle(foto); degisti = true; } catch (error) { console.warn('Fotoğraf daha sonra yeniden yüklenecek', error); }
+    if (foto.sonraki_deneme > Date.now()) continue;
+    try { await fotografYukle(foto); degisti = true; }
+    catch (error) {
+      console.warn('Fotoğraf daha sonra yeniden yüklenecek', error);
+      // Sunucunun reddi her turda aynı görseli yeniden yollamasın (bağlantı hatası TypeError'dır, beklemeden denenir).
+      if (!(error instanceof TypeError)) {
+        foto.deneme = (foto.deneme || 0) + 1;
+        foto.sonraki_deneme = Date.now() + Math.min(15 * 60000, 60000 * (2 ** (foto.deneme - 1)));
+        await DB.put('fotograflar', foto);
+      }
+    }
   }
   if (degisti && currentDenetimId) {
     await fotografOnbellekYenile(currentDenetimId);

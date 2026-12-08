@@ -68,6 +68,7 @@ try {
     await p.evaluate(async ID => { await DB.deleteInspectionLocal(ID); await DB.clear('outbox'); await DB.clear('gecmis'); }, ID);
     // Yedekten sonra sunucuda 1. madde daha yeni bir cevap aldı; geri yükleme bunu ezmemeli.
     sunucuSatiri(1).durum = 'Uygulanmaz';
+    await offline(false);
     const eklenen = await p.evaluate(({ paket, ID }) => yedekGeriYukle(paket, [ID]), { paket, ID });
     assert.equal(eklenen, 1);
     const yerel = await p.evaluate(async ID => ({ satir: (await DB.get('saha', 'satir-2')).durum, kuyruk: await DB.outboxCount(), foto: (await DB.get('fotograflar', 'foto-yedek'))?.sync_status }), ID);
@@ -82,6 +83,34 @@ try {
     await until(() => p.evaluate(async () => (await DB.outboxCount()) === 0 && (await DB.get('fotograflar', 'foto-yedek')).sync_status === 'synced'), 'kuyruk veya fotoğraf kaldı');
     assert.equal(sunucuSatiri(2).durum, 'Olumsuz bulgu');
     assert.equal(sunucuSatiri(1).durum, 'Uygulanmaz');
+  });
+
+  await report.step('yedekten sonra sunucuda değişen cevap ezilmez; hangi madde olduğu bildirilir', async () => {
+    await p.evaluate(async ID => { await DB.deleteInspectionLocal(ID); await DB.clear('outbox'); }, ID);
+    Object.assign(sunucuSatiri(2), { durum: 'Kontrol tamamlandı', updated_at: new Date(Date.now() + 60000).toISOString() });
+    await p.evaluate(({ paket, ID }) => yedekGeriYukle(paket, [ID]), { paket, ID });
+    await p.evaluate(() => Sync.full());
+    await p.waitForTimeout(1500);
+    assert.equal(sunucuSatiri(2).durum, 'Kontrol tamamlandı');
+    assert.deepEqual(await p.evaluate(() => sonGeriYuklemeAtlanan.map(a => a.madde)), ['M-2']);
+    assert.equal(await p.evaluate(() => DB.outboxCount()), 0, 'kuyruk kilitlenmemeli');
+    assert.equal(await p.evaluate(async () => (await DB.get('saha', 'satir-2')).durum), 'Kontrol tamamlandı', 'ekranda sunucu cevabı görünmeli');
+  });
+
+  await report.step('gönderilmemiş cevaplı Modül G yedeği çevrimdışıyken geri yüklenmez', async () => {
+    await p.evaluate(ID => DB.deleteInspectionLocal(ID), ID);
+    await offline(true);
+    assert.equal(await p.evaluate(({ paket, ID }) => yedekGeriYukle(paket, [ID]), { paket, ID }), 0);
+    await offline(false);
+  });
+
+  await report.step('sunucunun reddettiği fotoğraf her turda yeniden yüklenmez', async () => {
+    const yuklemeler = () => s.fake.log.filter(e => e.method === 'POST' && e.path.includes('/storage/v1/object/denetim-fotograflari/') && e.path.includes('foto-ret')).length;
+    s.fake.state.failNext = e => e.method === 'POST' && e.path === '/rest/v1/denetim_fotograflari';
+    await fotoEkle('foto-ret');
+    for (let i = 0; i < 3; i++) await p.evaluate(() => bekleyenFotograflariYukle());
+    assert.equal(yuklemeler(), 1);
+    assert.equal(await p.evaluate(async () => (await DB.get('fotograflar', 'foto-ret')).sync_status), 'pending');
   });
 
   await report.step('sayfa hatası yok', async () => { assert.deepEqual(s.errors.filter(e => !/internetdisconnected|ERR_INTERNET|Failed to load resource/.test(e)), []); });

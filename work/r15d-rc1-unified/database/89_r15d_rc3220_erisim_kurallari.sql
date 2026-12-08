@@ -7,6 +7,7 @@ begin;
 
 alter table public.denetimler add column if not exists created_at timestamptz not null default now();
 alter table public.denetimler add column if not exists ilk_tamamlanma_at timestamptz;
+alter table public.saha_kontrol add column if not exists olusturan_email text;
 update public.denetimler set ilk_tamamlanma_at = coalesce(calisma_tamamlandi_at, updated_at, now())
 where denetim_durumu = 'Çalışma Tamamlandı' and ilk_tamamlanma_at is null;
 
@@ -73,8 +74,9 @@ begin
   return new;
 end $$;
 
--- İstemcinin gönderdiği değer, mevcut alan kilitleri satırı karşılaştırmadan ÖNCE geri alınır
--- (ad "trg_00_": ilk çalışır). Aksi halde takip atanan mühendisin gönderimi "izinsiz alan" diye reddedilir.
+-- Sunucunun sahip olduğu alanlar, mevcut alan kilitleri satırı karşılaştırmadan ÖNCE geri alınır
+-- (ad "trg_00_": ilk çalışır). İstemci "ekle ya da güncelle" gönderdiği için kimlik tetikleyicisi INSERT
+-- aşamasında sahibi gönderen kişi yapar; geri alınmazsa sahiplik değişir ve atanan mühendis reddedilir.
 create or replace function public.aves_ilk_tamamlanmayi_koru()
 returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
@@ -84,6 +86,84 @@ end $$;
 drop trigger if exists trg_00_aves_ilk_tamamlanma on public.denetimler;
 create trigger trg_00_aves_ilk_tamamlanma before update on public.denetimler
 for each row execute function public.aves_ilk_tamamlanmayi_koru();
+
+create or replace function public.aves_sahipligi_koru()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if current_user = 'authenticated' then
+    new := jsonb_populate_record(new, (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb)
+      from jsonb_each(to_jsonb(old)) e where e.key in ('olusturan_email', 'olusturan_ad')));
+  end if;
+  return new;
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['denetimler', 'saha_kontrol'] loop
+    execute format('drop trigger if exists trg_00_aves_sahiplik on public.%I', t);
+    execute format('create trigger trg_00_aves_sahiplik before update on public.%I for each row execute function public.aves_sahipligi_koru()', t);
+  end loop;
+end $$;
+
+-- Atanan mühendisin "ekle ya da güncelle" isteği INSERT kuralından da geçmelidir.
+-- Yalnız zaten var olan satır için izin verilir: atanan yeni denetim ya da madde oluşturamaz.
+create or replace function public.aves_atanan_denetim_mi(p_denetim_id uuid)
+returns boolean language sql stable security definer set search_path = public, auth, pg_temp set row_security = off as $$
+  select public.aves_aktif_kullanici_mi() and exists (
+    select 1 from public.denetimler d where d.id = p_denetim_id and lower(coalesce(d.takip_atanan_email, '')) = public.aves_oturum_emaili())
+$$;
+create or replace function public.aves_atanan_maddesi_mi(p_satir_id uuid, p_denetim_id uuid)
+returns boolean language sql stable security definer set search_path = public, auth, pg_temp set row_security = off as $$
+  select public.aves_atanan_denetim_mi(p_denetim_id) and exists (
+    select 1 from public.saha_kontrol s where s.id = p_satir_id and s.denetim_id = p_denetim_id)
+$$;
+grant execute on function public.aves_atanan_denetim_mi(uuid), public.aves_atanan_maddesi_mi(uuid, uuid) to authenticated;
+drop policy if exists "aves89 atanan denetim upsert" on public.denetimler;
+create policy "aves89 atanan denetim upsert" on public.denetimler for insert to authenticated
+with check (public.aves_atanan_denetim_mi(id));
+drop policy if exists "aves89 atanan saha upsert" on public.saha_kontrol;
+create policy "aves89 atanan saha upsert" on public.saha_kontrol for insert to authenticated
+with check (public.aves_atanan_maddesi_mi(id, denetim_id));
+
+-- Silinen denetim, mühendisin cihazında bekleyen gönderimle geri gelmesin. Yönetim yedekten geri yükleyebilir.
+create table if not exists public.silinen_denetimler (
+  id uuid primary key,
+  silindi_at timestamptz not null default now()
+);
+alter table public.silinen_denetimler enable row level security;
+revoke all on public.silinen_denetimler from anon, authenticated;
+
+create or replace function public.aves_silineni_kaydet()
+returns trigger language plpgsql security definer set search_path = public, pg_temp set row_security = off as $$
+begin
+  if tg_op = 'DELETE' then
+    insert into public.silinen_denetimler (id) values (old.id) on conflict (id) do update set silindi_at = now();
+  else
+    delete from public.silinen_denetimler where id = new.id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists trg_zz_aves_silinen on public.denetimler;
+create trigger trg_zz_aves_silinen after insert or delete on public.denetimler
+for each row execute function public.aves_silineni_kaydet();
+
+create or replace function public.aves_silinmis_mi(p_id uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp set row_security = off as $$
+  select exists (select 1 from public.silinen_denetimler s where s.id = p_id)
+$$;
+grant execute on function public.aves_silinmis_mi(uuid) to authenticated;
+
+create or replace function public.aves_silineni_geri_getirme()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if current_user = 'authenticated' and not public.aves_tum_denetimleri_gorebilir_mi() and public.aves_silinmis_mi(new.id) then
+    raise exception 'AVES_SILINMIS: bu denetim yönetici tarafından silindi' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_zz_aves_silineni_reddet on public.denetimler;
+create trigger trg_zz_aves_silineni_reddet before insert on public.denetimler
+for each row execute function public.aves_silineni_geri_getirme();
 
 drop trigger if exists trg_zz_aves_duzenleme_suresi on public.denetimler;
 create trigger trg_zz_aves_duzenleme_suresi before insert or update on public.denetimler
@@ -248,7 +328,7 @@ begin
   if not public.aves_tum_denetimleri_gorebilir_mi() then
     raise exception 'Denetim silme yetkisi yok' using errcode = '42501';
   end if;
-  delete from public.denetimler where id = p_id and denetim_durumu <> 'Çalışma Tamamlandı';
+  delete from public.denetimler where id = p_id and denetim_durumu <> 'Çalışma Tamamlandı' and ilk_tamamlanma_at is null;
   if not found then raise exception 'Silinecek devam eden denetim bulunamadı' using errcode = 'P0002'; end if;
 end $$;
 
