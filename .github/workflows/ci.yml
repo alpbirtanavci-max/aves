@@ -135,3 +135,7 @@ jobs:
         run: $PSQL -f work/r15d-rc1-unified/database/88_r15d_rc3192_teknik_dosya_pdf.sql
       - name: Teknik PDF senaryoları (dört-persona + pasif + anon + storage)
         run: $PSQL -f work/r15d-rc1-unified/tests/database/88_teknik_pdf.sql
+      - name: Migration 89 uygula (erisim kurallari)
+        run: $PSQL -f work/r15d-rc1-unified/database/89_r15d_rc3220_erisim_kurallari.sql
+      - name: Erisim kurallari senaryolari (gorunurluk, 24 saat, takip onayi, silme)
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/89_erisim_kurallari.sql
