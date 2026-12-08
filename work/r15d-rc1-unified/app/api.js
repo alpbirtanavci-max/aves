@@ -16,6 +16,7 @@ const API = (() => {
       'Content-Type': 'application/json',
     }, opts.headers || {});
     if (session) headers['Authorization'] = 'Bearer ' + session.access_token;
+    if (path.startsWith('/rest/v1/')) headers['x-aves-cihaz'] = await getDeviceId(); // tek cihaz kuralı
     const resp = await fetch(CONFIG.url + path, Object.assign({}, opts, { headers }));
     if (resp.status === 401 && retry && session && session.refresh_token) {
       const ok = await refresh();
@@ -89,6 +90,17 @@ const API = (() => {
       err.status = resp.status;
       throw err;
     }
+  }
+
+  async function rpc(name, args) {
+    const resp = await authFetch(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(args || {}) });
+    if (!resp.ok) {
+      const err = new Error(`${name} çalıştırılamadı (${resp.status})`);
+      err.status = resp.status;
+      throw err;
+    }
+    const metin = await resp.text();
+    return metin ? JSON.parse(metin) : null;
   }
 
   async function insertIgnoreDuplicates(table, rows) {
@@ -169,13 +181,13 @@ const API = (() => {
   async function del(table, filter) {
     const resp = await authFetch(`/rest/v1/${table}?${filter}`, { method: 'DELETE' });
     if (!resp.ok) {
-      const err = new Error(`${table} silinemedi (${resp.status})`);
+      const err = new Error(`${table} silinemedi (${resp.status}): ${(await resp.text()).slice(0,200)}`);
       err.status = resp.status;
       throw err;
     }
   }
 
-  return { loadSession, login, logout, select, selectPaged, upsert, insertIgnoreDuplicates, conditionalUpdate, del, authFetch,
+  return { loadSession, login, logout, rpc, select, selectPaged, upsert, insertIgnoreDuplicates, conditionalUpdate, del, authFetch,
     get email() { return session ? session.email : null; },
     get loggedIn() { return !!session; } };
 })();

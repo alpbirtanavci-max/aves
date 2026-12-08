@@ -228,6 +228,7 @@ window.AVES_TEKNIK_PDF = (() => {
   }
 
   async function pushPendingOnce() {
+    if (typeof cihazPasifMi === 'function' && await cihazPasifMi()) return { sent: 0, failed: 0 };
     const demoIdleri = new Set(await AVES_DEMO.idler());
     const queue = (await DB.all('teknik_pdf'))
       .filter(item => ['pending', 'metadata_pending', 'delete_pending'].includes(item.sync_status) && !demoIdleri.has(item.denetim_id))

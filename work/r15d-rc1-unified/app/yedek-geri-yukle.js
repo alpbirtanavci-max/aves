@@ -1,5 +1,5 @@
 // Cihaz yedeğinden (aves-cihaz-yedek) güvenli geri yükleme: doğrulama ve plan.
-// Yalnız cihazda bulunmayan FR.65 kayıtları geri yüklenir; var olan hiçbir kayıt ezilmez.
+// Yalnız cihazda bulunmayan kayıtlar geri yüklenir; var olan hiçbir kayıt ezilmez.
 (function expose(root) {
   'use strict';
 
@@ -28,7 +28,6 @@
       if (!id || typeof id !== 'string') return { ...bas, durum: 'gecersiz', neden: 'Kayıt kimliği yok', yuklenebilir: false };
       if (gorulen.has(id)) return { ...bas, durum: 'tekrar', neden: 'Yedekte aynı kayıt iki kez var', yuklenebilir: false };
       gorulen.add(id);
-      if (!ctx.fr65Mi(d)) return { ...bas, durum: 'desteklenmiyor', neden: 'Modül G / eski kayıt: sunucuda tutulur, bu sürümde yedekten geri yüklenmez', yuklenebilir: false };
       if (ctx.yerelIdler.has(id)) return { ...bas, durum: 'zaten_var', neden: 'Cihazda zaten var; üzerine yazılmaz', yuklenebilir: false };
       if (ctx.bekleyenSilme.has(id)) return { ...bas, durum: 'silme_bekliyor', neden: 'Bu kaydın silme işlemi senkron bekliyor; önce senkronu tamamlayın', yuklenebilir: false };
       if (!ctx.gorunebilir(d)) return { ...bas, durum: 'yetki', neden: 'Bu hesabın bu kaydı görme yetkisi yok', yuklenebilir: false };

@@ -117,10 +117,10 @@ const closureSummaryCards = closureSummaryContext.AVES_KAPANIS_GUVEN_OZETI.kartl
 const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
-test('index R15D rc3.21.6 sürümü', index.includes('R15D-RC3.21.6</b>'));
-test('app R15D rc3.21.6 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.21.6'"));
-test('service worker rc3.21.6 cache', sw.includes("aves-saha-r15d-rc3216'"));
-test('uygulama manifesti rc3.21.6 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.21.6"'));
+test('index R15D rc3.22.0 sürümü', index.includes('R15D-RC3.22.0</b>'));
+test('app R15D rc3.22.0 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.0'"));
+test('service worker rc3.22.0 cache', sw.includes("aves-saha-r15d-rc3220'"));
+test('uygulama manifesti rc3.22.0 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.0"'));
 test('FR.65 araç modülü ana sayfada ve çevrimdışı pakette yükleniyor',
   index.includes('<script src="fr65-saha-tools.js"></script>') &&
   app.includes("'./fr65-saha-tools.js'") && sw.includes("'./fr65-saha-tools.js'"));
@@ -2245,9 +2245,9 @@ const yedekPlan = YEDEK.planla(yedekPaket, {
 const yedekDurum = Object.fromEntries(yedekPlan.kayitlar.map(k => [k.id + ':' + k.durum, true]));
 test('yedek doğrulama: sağlam paket geçer, değiştirilmiş/yabancı/özetsiz paket reddedilir',
   yedekDogru.ok && !yedekBozuk.ok && /değiştirilmiş/.test(yedekBozuk.hata) && !yedekYabanci.ok && !yedekHashsiz.ok);
-test('yedek planı: yalnız cihazda olmayan, görünür, FR.65 kayıtları geri yüklenebilir',
-  yedekPlan.yuklenebilirSayisi === 2 && yedekDurum['a:geri_yuklenebilir'] && yedekDurum['f:geri_yuklenebilir'] &&
-  yedekDurum['b:zaten_var'] && yedekDurum['c:desteklenmiyor'] && yedekDurum['d:silme_bekliyor'] && yedekDurum['e:yetki'] &&
+test('yedek planı: yalnız cihazda olmayan ve görünür kayıtlar (Modül G dahil) geri yüklenebilir',
+  yedekPlan.yuklenebilirSayisi === 3 && yedekDurum['a:geri_yuklenebilir'] && yedekDurum['f:geri_yuklenebilir'] &&
+  yedekDurum['b:zaten_var'] && yedekDurum['c:geri_yuklenebilir'] && yedekDurum['d:silme_bekliyor'] && yedekDurum['e:yetki'] &&
   yedekDurum['a:tekrar'] && yedekPlan.kayitlar.some(k => k.durum === 'gecersiz'));
 test('yedek geçmişi yalnız ilgili denetime ait satırları verir', YEDEK.gecmisSatirlari(yedekPaket, 'a').length === 1 && YEDEK.gecmisSatirlari(yedekPaket, 'zz').length === 0);
 test('geri yükleme arayüzü: modül çevrimdışı pakette, düğme listede, var olan kayıt ezilmiyor',

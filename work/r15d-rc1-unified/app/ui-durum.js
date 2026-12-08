@@ -201,15 +201,34 @@ const localDateISO = () => {
 };
 const siraKarsilastir = (a, b) => (a.sira_no - b.sira_no) || String(a.madde_id).localeCompare(String(b.madde_id), 'tr');
 const denetimSahibiMi = (d) => !!d && normEmail(d.olusturan_email) !== '' && normEmail(d.olusturan_email) === normEmail(Profile.email);
-const denetimGorunebilirMi = (d) => !!d && (Profile.canSeeAllInspections || denetimSahibiMi(d) || normEmail(d.takip_atanan_email) === normEmail(Profile.email));
-const canEditDenetim = (d) => !!d && d.denetim_durumu !== 'Çalışma Tamamlandı' && (
-  Profile.isAdmin || denetimSahibiMi(d) || normEmail(d.takip_atanan_email) === normEmail(Profile.email) ||
+// Sunucudaki erişim kurallarının son bilinen durumu (ui-erisim.js doldurur).
+let erisimDurumu = { etkin: false, devamEden: [], talepler: [] };
+const DUZELTME_SURESI_MS = 24 * 60 * 60 * 1000;
+const ilkTamamlanma = (d) => d.ilk_tamamlanma_at || (d.denetim_durumu === 'Çalışma Tamamlandı' ? d.calisma_tamamlandi_at : null);
+const duzeltmeSuresiDoldu = (d) => {
+  const t = Date.parse(ilkTamamlanma(d) || '');
+  return Number.isFinite(t) && Date.now() - t >= DUZELTME_SURESI_MS;
+};
+const takipAtananMi = (d) => normEmail(d.takip_atanan_email) === normEmail(Profile.email);
+// Takip başkasına atanmışsa yalnız atanan yazar.
+const sahipYazabilirMi = (d) => denetimSahibiMi(d) && (!erisimDurumu.etkin || !d.takip_atanan_email || takipAtananMi(d));
+// Sunucuda kural kurulu değilken uygulama da kısıtlamaz.
+const duzeltmeKapali = (d) => erisimDurumu.etkin && !Profile.canSeeAllInspections && duzeltmeSuresiDoldu(d);
+const denetimGorunebilirMi = (d) => !!d && (denetimSahibiMi(d) || takipAtananMi(d) ||
+  (Profile.canSeeAllInspections && (!erisimDurumu.etkin || d.denetim_durumu === 'Çalışma Tamamlandı' || !!d.ilk_tamamlanma_at)));
+const canEditDenetim = (d) => !!d && d.denetim_durumu !== 'Çalışma Tamamlandı' &&
+  !duzeltmeKapali(d) && (
+  Profile.isAdmin || sahipYazabilirMi(d) || takipAtananMi(d) ||
   (Profile.isTechnicalManager && d.denetim_durumu === 'Gözden Geçirme' && normEmail(d.duzeltme_baslatan_email) === normEmail(Profile.email))
 );
-const canReopenDenetim = (d) => !!d && d.denetim_durumu === 'Çalışma Tamamlandı' && (Profile.canCorrectInspections || denetimSahibiMi(d));
-const canStartFollowup = (d, rows = null) => {
+const canReopenDenetim = (d) => !!d && d.denetim_durumu === 'Çalışma Tamamlandı' &&
+  (Profile.canCorrectInspections || (sahipYazabilirMi(d) && !duzeltmeKapali(d)));
+const takipOnayi = (d) => erisimDurumu.talepler.find(t => t.kaynak_denetim_id === d.id && t.durum === 'onaylandi' && normEmail(t.isteyen_email) === normEmail(Profile.email));
+const takipKaynagiUygunMu = (d) => {
   if (!d || d.denetim_durumu !== 'Çalışma Tamamlandı' || !Profile.canCreate ||
       (!Profile.isAdmin && !denetimSahibiMi(d))) return false;
   return sahaUygulamaModuluGMi(d) && kontrolProfili(d) === KONTROL_PROFILLERI.TAM;
 };
+const canStartFollowup = (d, rows = null) => takipKaynagiUygunMu(d) &&
+  (!erisimDurumu.etkin || Profile.canSeeAllInspections || !!takipOnayi(d));
 const canDeleteDenetim = (d) => !!d && Profile.canDelete;

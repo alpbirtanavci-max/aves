@@ -248,6 +248,16 @@ const Sync = (() => {
     return /"code"\s*:\s*"(23514|23502|22\d{3})"/.test(String(error.message || ''));
   }
 
+  // Fotoğraflar kuyruktan ayrı durur; denetim ekranı açılmasa da her eşitleme turunda gönderilir.
+  async function fotoGonder() {
+    if (typeof bekleyenFotograflariYukle !== 'function' || !navigator.onLine || !API.loggedIn) return;
+    try {
+      await bekleyenFotograflariYukle();
+      const kalan = [...(await bekleyenFotoOzeti()).values()].reduce((a, b) => a + b, 0);
+      await DB.kvSet('bekleyen_foto_sayi', kalan);
+    } catch (error) { console.warn('Fotoğraf aktarımı sürecek; cihazdaki dosya korundu', error); }
+  }
+
   async function pushOutbox() {
     // Başka bir gönderim sürüyorsa bunu "tamamlandı" sayma; aksi halde eşzamanlı
     // full() çağrısı henüz gönderilmemiş yerel kayıtların üstüne PULL yapabilir.
@@ -262,6 +272,8 @@ const Sync = (() => {
       const items = (await DB.outboxAll()).filter(item =>
         !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
       );
+      // Hesap başka cihazdaysa hiçbir şey gönderilmez; kuyruk olduğu gibi bekler.
+      if (items.length && typeof cihazKontrol === 'function' && await cihazKontrol()) return false;
       for (const queued of items) {
         // Önceki kalemin senkronu bu kalemi (ör. expected_updated_at) yeniden eşlemiş olabilir;
         // başta okunan eski kopya DB'deki güncel kalemi ezmesin diye her turda yeniden okunur.
@@ -328,6 +340,13 @@ const Sync = (() => {
           await DB.outboxDel(item.seq);
           gonderilen++;
         } catch (e) {
+          if (String(e && e.message).includes('AVES_ESKI_CIHAZ')) {
+            item.sync_status = 'pending';
+            await DB.outboxPut(item);
+            if (typeof cihazDurumunuYaz === 'function') await cihazDurumunuYaz(true);
+            allSent = false;
+            break;
+          }
           if (kaliciDogrulamaReddi(e)) {
             // Sunucu kaydı kalıcı olarak reddetti (ör. check/not-null kısıtı). Aynı denetimin kalan işlemleri
             // onsuz anlamsızdır; hepsi cihazda korunur, diğer denetimlerin gönderimi sürer.
@@ -466,6 +485,8 @@ const Sync = (() => {
     pushTimer = setTimeout(async () => {
       await pushOutbox();
       await pdfGonder();
+      await fotoGonder();
+      if (typeof cihazPasifMi === 'function' && await cihazPasifMi()) return; // devralınana kadar yeniden denenmez
       const retryableItems = (await DB.outboxAll()).filter(item =>
         !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
       );
@@ -584,9 +605,11 @@ const Sync = (() => {
         try { await window.AVES_TEKNIK_PDF.pushPending(); }
         catch (error) { console.warn('Teknik PDF aktarımı sürecek; cihazdaki dosya korundu', error); }
       }
+      await fotoGonder();
       if (!sent) return false; // yerel değişiklik sunucuya gitmediyse PULL ile üzerine yazma
       await pullKutuphane();
       await pullDenetimler();
+      if (typeof erisimBilgisiniYenile === 'function') await erisimBilgisiniYenile();
       if (UI.currentDenetimId) {
         await pullSaha(UI.currentDenetimId);
         await pullGecmis(UI.currentDenetimId);
@@ -669,7 +692,7 @@ const Sync = (() => {
   function redSebebi(items) {
     const metin = (items.find(it => it.last_error_message && !/^Bağlı denetim/.test(it.last_error_message)) || {}).last_error_message || '';
     const m = metin.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-    return (m ? m[1].replace(/\\"/g, '"') : metin).slice(0, 200);
+    return (m ? m[1].replace(/\\"/g, '"') : metin).replace(/^AVES_\w+:\s*/, '').slice(0, 200);
   }
 
   async function syncCenter() {
@@ -851,8 +874,9 @@ const Sync = (() => {
   function start() {
     window.addEventListener('online', full);
     window.addEventListener('offline', updatePill);
-    setInterval(() => { pushOutbox().then(pdfGonder).catch(() => {}); }, 20000);
+    setInterval(() => { pushOutbox().then(pdfGonder).then(fotoGonder).catch(() => {}); }, 20000);
     setInterval(() => { durumBildir(); }, 60000);
+    setInterval(() => { if (typeof cihazKontrol === 'function') cihazKontrol().catch(() => {}); }, 60000);
     setInterval(() => { updatePill(); }, 30000); // bekleme süresi (ör. "12 dk") ekranda kendiliğinden güncellensin
     window.addEventListener('online', () => { durumBildir({ zorla: true }); });
     updatePill();

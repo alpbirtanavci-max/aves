@@ -54,7 +54,7 @@ async function fotografYukle(foto) {
     method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: foto.blob,
   });
   if (!upload.ok) throw new Error(`Fotoğraf yüklenemedi (${upload.status})`);
-  const meta = { ...foto, blob: undefined, sync_status: undefined };
+  const meta = { ...foto, blob: undefined, sync_status: undefined, deneme: undefined, sonraki_deneme: undefined };
   await API.upsert('denetim_fotograflari', meta);
   foto.blob = undefined;
   foto.sync_status = 'synced';
@@ -62,13 +62,30 @@ async function fotografYukle(foto) {
   return true;
 }
 
-async function bekleyenFotograflariYukle() {
-  if (!navigator.onLine) return;
+// Zamanlayıcı, eşitleme ve ekran açılışı aynı anda çağırabilir; tek yükleme turu çalışır.
+let fotoYuklemeTuru = null;
+function bekleyenFotograflariYukle() {
+  if (!fotoYuklemeTuru) fotoYuklemeTuru = fotograflariSirayaYukle().finally(() => { fotoYuklemeTuru = null; });
+  return fotoYuklemeTuru;
+}
+
+async function fotograflariSirayaYukle() {
+  if (!navigator.onLine || !API.loggedIn || await cihazPasifMi()) return;
   const all = await DB.all('fotograflar');
   let degisti = false;
   const demoIdleri = new Set(await AVES_DEMO.idler());
   for (const foto of all.filter(f => f.sync_status === 'pending' && f.blob && !demoIdleri.has(f.denetim_id))) {
-    try { await fotografYukle(foto); degisti = true; } catch (error) { console.warn('Fotoğraf daha sonra yeniden yüklenecek', error); }
+    if (foto.sonraki_deneme > Date.now()) continue;
+    try { await fotografYukle(foto); degisti = true; }
+    catch (error) {
+      console.warn('Fotoğraf daha sonra yeniden yüklenecek', error);
+      // Sunucunun reddi her turda aynı görseli yeniden yollamasın (bağlantı hatası TypeError'dır, beklemeden denenir).
+      if (!(error instanceof TypeError)) {
+        foto.deneme = (foto.deneme || 0) + 1;
+        foto.sonraki_deneme = Date.now() + Math.min(15 * 60000, 60000 * (2 ** (foto.deneme - 1)));
+        await DB.put('fotograflar', foto);
+      }
+    }
   }
   if (degisti && currentDenetimId) {
     await fotografOnbellekYenile(currentDenetimId);
@@ -85,6 +102,7 @@ async function fotografBlob(foto) {
 
 async function fotografDepodanSil(objectPath) {
   if (!objectPath) throw new Error('Fotoğrafın sunucu yolu bulunamadı');
+  if (await cihazPasifMi()) throw new Error('Bu hesap başka bir cihazda açık; fotoğraf silinmedi');
   // Supabase Storage silme API'si bucket endpoint'ine JSON prefixes listesi ister.
   // Dosya yoluna boş gövdeli DELETE, Content-Type: application/json nedeniyle 400 döner.
   const response = await API.authFetch('/storage/v1/object/denetim-fotograflari', {
@@ -120,7 +138,7 @@ async function fotografSekmesi() {
       object_path: `${currentDenetimId}/${kat}/${id}.jpg`, mime_type: 'image/jpeg', size_bytes: sikistirilmis.size,
       width, height, created_by: API.email, created_at: new Date().toISOString(), blob: sikistirilmis, sync_status: 'pending' };
     await DB.put('fotograflar', foto);
-    try { await fotografYukle(foto); } catch (error) { console.warn(error); }
+    try { if (!(await cihazPasifMi())) await fotografYukle(foto); } catch (error) { console.warn(error); }
     tumFotograflar.push(foto);
     return foto;
   };

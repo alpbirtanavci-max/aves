@@ -48,10 +48,23 @@ jobs:
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
         run: node work/r15d-rc1-unified/tests/smoke/demo-duman-testi.mjs
+      - name: Erisim kurallari ve tek cihaz duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      - name: Yedek ve fotograf duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/yedek-foto-duman-testi.mjs
+      - name: Zayif sinyalde acilis (service worker)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/sw-test.mjs
 
   duman-testi-safari:
     name: Duman testi (Safari / WebKit motoru)
-    runs-on: ubuntu-latest
+    # playwright 1.49 WebKit, ubuntu-26.04 uzerine kurulamiyor.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,6 +94,15 @@ jobs:
         env:
           PLAYWRIGHT_BROWSER: webkit
         run: node work/r15d-rc1-unified/tests/smoke/demo-duman-testi.mjs
+      - name: Erisim kurallari ve tek cihaz duman testi (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      # Yedek/fotograf testi burada yok: Playwright WebKit gecici profilde IndexedDB'ye Blob yazamiyor.
+      - name: Zayif sinyalde acilis (service worker) (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/sw-test.mjs
 
   rls-test:
     name: RLS dort-persona senaryo testi
@@ -135,3 +157,11 @@ jobs:
         run: $PSQL -f work/r15d-rc1-unified/database/88_r15d_rc3192_teknik_dosya_pdf.sql
       - name: Teknik PDF senaryoları (dört-persona + pasif + anon + storage)
         run: $PSQL -f work/r15d-rc1-unified/tests/database/88_teknik_pdf.sql
+      - name: Migration 89 uygula (erisim kurallari)
+        run: $PSQL -f work/r15d-rc1-unified/database/89_r15d_rc3220_erisim_kurallari.sql
+      - name: Erisim kurallari senaryolari (gorunurluk, 24 saat, takip onayi, silme)
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/89_erisim_kurallari.sql
+      - name: Migration 90 uygula (tek cihaz)
+        run: $PSQL -f work/r15d-rc1-unified/database/90_r15d_rc3220_tek_cihaz.sql
+      - name: Tek cihaz senaryolari
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/90_tek_cihaz.sql
