@@ -73,6 +73,18 @@ begin
   return new;
 end $$;
 
+-- İstemcinin gönderdiği değer, mevcut alan kilitleri satırı karşılaştırmadan ÖNCE geri alınır
+-- (ad "trg_00_": ilk çalışır). Aksi halde takip atanan mühendisin gönderimi "izinsiz alan" diye reddedilir.
+create or replace function public.aves_ilk_tamamlanmayi_koru()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if current_user = 'authenticated' then new.ilk_tamamlanma_at := old.ilk_tamamlanma_at; end if;
+  return new;
+end $$;
+drop trigger if exists trg_00_aves_ilk_tamamlanma on public.denetimler;
+create trigger trg_00_aves_ilk_tamamlanma before update on public.denetimler
+for each row execute function public.aves_ilk_tamamlanmayi_koru();
+
 drop trigger if exists trg_zz_aves_duzenleme_suresi on public.denetimler;
 create trigger trg_zz_aves_duzenleme_suresi before insert or update on public.denetimler
 for each row execute function public.aves_duzenleme_suresi();

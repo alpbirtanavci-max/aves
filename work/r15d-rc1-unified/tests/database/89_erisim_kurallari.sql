@@ -5,6 +5,8 @@ begin;
 -- Test şemasında olmayan, canlıdaki "saha guncelleme" kuralının karşılığı (rollback ile gider).
 alter table public.saha_kontrol drop constraint saha_kontrol_denetim_id_fkey,
   add constraint saha_kontrol_denetim_id_fkey foreign key (denetim_id) references public.denetimler(id) on delete cascade;
+create policy "t89 atanan guncelleme" on public.denetimler for update to authenticated
+using (lower(takip_atanan_email) = public.aves_oturum_emaili());
 create policy "t89 denetim ekleme" on public.denetimler for insert to authenticated
 with check (public.aves_aktif_kullanici_mi() and lower(olusturan_email) = public.aves_oturum_emaili());
 create policy "t89 saha guncelleme" on public.saha_kontrol for update to authenticated
@@ -127,6 +129,14 @@ begin
   exception when check_violation then v_hata := true; end;
   if not v_hata then raise exception 'FAIL 5b: atanmamış ilk denetçi cevap yazdı'; end if;
   raise notice 'PASS 5b: takipte yalnız atanan yazar';
+
+  -- 5c. Atanan mühendis, istemci ilk_tamamlanma_at gönderse de takibi tamamlayabilir; zaman sunucudan gelir.
+  perform pg_temp.kim('c89@test.local');
+  update public.denetimler set denetim_durumu = 'Çalışma Tamamlandı', ilk_tamamlanma_at = now() + interval '3 days'
+  where id = '89000000-0000-4000-8000-000000000009';
+  select count(*) into v_n from public.denetimler where id = '89000000-0000-4000-8000-000000000009' and ilk_tamamlanma_at <= now();
+  if v_n <> 1 then raise exception 'FAIL 5c: atanan tamamlayamadı'; end if;
+  raise notice 'PASS 5c: atanan tamamlar';
 
   -- 6. Silme: mühendis silemez; yönetici göremediği devam eden kaydı işlevle siler.
   perform pg_temp.kim('a89@test.local');
