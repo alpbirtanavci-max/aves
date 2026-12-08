@@ -565,6 +565,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       ${candidateHtml}
     </section>`;
   };
+  if (currentView !== 'inspection' || currentDenetimId !== d.id) return; // geç kalan çizim başka ekranı ezmesin
   app.innerHTML = `<div class="screen fr65-capture">
       <div class="local-sync-state fr65-sync-strip ${protectedCount ? 'error' : (outbox.length ? 'pending' : 'ok')}" id="localSyncState">${esc(localState)}</div>
       <div class="inspection-toolbar">

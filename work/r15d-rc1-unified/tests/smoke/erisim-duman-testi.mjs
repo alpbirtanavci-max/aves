@@ -47,7 +47,7 @@ try {
     await m.page.evaluate(async () => takipTalebiGonder(await DB.get('denetimler', 'yeni-biten')));
     assert.equal(m.fake.tables.takip_talepleri.length, 1);
     Object.assign(m.fake.tables.takip_talepleri[0], { durum: 'onaylandi' });
-    await m.page.evaluate(() => Sync.full());
+    await m.page.evaluate(() => erisimBilgisiniYenile());
     assert.equal(await durum(), true);
   });
 
@@ -80,12 +80,54 @@ try {
     assert.equal(await m.page.evaluate(() => DB.outboxCount()), 0);
   });
 
+  await report.step('liste hâlâ yüklenirken "+ Yeni denetim" dokunuşu kaybolmaz', async () => {
+    await m.page.evaluate(() => {
+      const asil = DB.kvGet;
+      DB.kvGet = async k => { if (k === 'last_inspection') await new Promise(r => setTimeout(r, 2000)); return asil(k); };
+      window.__geriAl = () => { DB.kvGet = asil; };
+      showList();
+    });
+    await m.page.waitForSelector('#btnYeni');
+    await m.page.click('#btnYeni');
+    await m.page.waitForSelector('#fMusteri', { timeout: 5000 });
+    await m.page.evaluate(() => window.__geriAl());
+  });
+
+  await report.step('geç biten denetim çizimi, açılmış yeni denetim formunun üstüne yazmaz', async () => {
+    const formDuruyor = await m.page.evaluate(async () => {
+      await showList(); await showDenetim('calisan');
+      const asil = Sync.denetimSyncOzeti;
+      Sync.denetimSyncOzeti = async id => { await new Promise(r => setTimeout(r, 1500)); return asil(id); };
+      try {
+        const gecikenCizim = renderDenetim();
+        await showList(); await showYeniForm(); await gecikenCizim;
+      } finally { Sync.denetimSyncOzeti = asil; }
+      return !!document.querySelector('#fMusteri');
+    });
+    assert.ok(formDuruyor, 'yeni denetim formu eski denetim ekranıyla ezildi');
+  });
+
+  await report.step('geç biten eski "listeye dön", sonradan açılan formu ezmez', async () => {
+    const formDuruyor = await m.page.evaluate(async () => {
+      await showList(); await showDenetim('calisan');
+      const asil = DB.kvGet; let ilk = true;
+      DB.kvGet = async k => { if (k === 'erisim_durumu' && ilk) { ilk = false; await new Promise(r => setTimeout(r, 1500)); } return asil(k); };
+      try {
+        const gecikenListe = showList();
+        await showList(); await showYeniForm(); await gecikenListe;
+      } finally { DB.kvGet = asil; }
+      return !!document.querySelector('#fMusteri');
+    });
+    assert.ok(formDuruyor, 'yeni denetim formu geç kalan listeyle ezildi');
+  });
+
   const y = await oturum(browser, app.url, yonetici, t => t.denetimler.push(
     kayit('devam', {}), kayit('biten', { denetim_durumu: 'Çalışma Tamamlandı', ilk_tamamlanma_at: saatOnce(1) })));
 
   await report.step('yönetici: bitmemiş kayıt listede açılamaz, yalnız bilgi satırı görünür', async () => {
     await y.page.evaluate(async () => { await Sync.full(); await showList(); });
     await y.page.waitForSelector('[data-devam="devam"]');
+    await until(() => y.page.evaluate(() => document.getElementById('dlist').innerText.includes('Firma biten')), 'biten kayıt listeye gelmedi');
     const r = await y.page.evaluate(() => ({ kartlar: document.getElementById('dlist').innerText, bilgi: document.querySelector('[data-devam="devam"]').innerText }));
     assert.ok(!r.kartlar.includes('Firma devam'), 'bitmemiş kayıt açılabilir kart olarak görünüyor');
     assert.ok(r.kartlar.includes('Firma biten'));

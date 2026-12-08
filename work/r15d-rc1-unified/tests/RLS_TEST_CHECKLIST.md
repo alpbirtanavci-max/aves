@@ -120,6 +120,23 @@ Otomatik senaryo: `tests/database/87_cihaz_senkron_durumu.sql` (CI rls-test job'
 | 4b.6 | D (pasif) / anon | `insert` / `select` | RED |
 | 4b.7 | A | 51 öğeli liste / negatif sayı | RED |
 
+## 4d. Migration 89 ve 90 — erişim kuralları ve tek cihaz
+
+Otomatik: `tests/database/89_erisim_kurallari.sql`, `tests/database/90_tek_cihaz.sql`, `tests/smoke/erisim-duman-testi.mjs`.
+
+Canlıya uygulamadan önce: yedek alın. Sıra: **önce uygulama (rc3.22.0) yayınlanır, herkes güncellenir, sonra 89 ve 90 uygulanır.**
+Eski sürüm cihaz bildirmediği için 90'dan sonra yazamaz (verisi cihazda kalır).
+
+Uygulandıktan sonra dört hesapla elle:
+- [ ] B (yönetim): A'nın bitmemiş denetimi kart olarak yok; "Devam eden denetimler" satırında var, açılamıyor, silinebiliyor.
+- [ ] A: tamamladığı denetimi 24 saat içinde yeniden açabiliyor; B tamamlananı görüyor.
+- [ ] A: "Takip İste" → B mühendis seçip onaylıyor → A oluşturuyor → C dolduruyor ve **tamamlayabiliyor**.
+- [ ] D: A'nın hiçbir kaydını, talebini ve fotoğrafını görmüyor.
+- [ ] A ikinci cihazdan giriş yapınca ilk cihazda uyarı çıkıyor, bekleyen cevaplar orada duruyor.
+- [ ] Gerçek telefonda zayıf sinyalde uygulama açılıyor.
+
+Geri alma: `aves89 …` politikaları ile `trg_zz_aves_*`, `trg_00_aves_*` tetikleyicileri drop edilir; veri silinmez.
+
 ## 5. PR'a eklenecek çıktı
 
 - Hangi Supabase branch'inde koşuldu, hangi migration'lar uygulanmıştı.

@@ -306,6 +306,8 @@ async function renderDenetim() {
         ? (gozden ? 'Çalışmayı Tamamla' : formOnly ? 'Form Seti Gözden Geçirme' : 'Saha Kontrolünü Bitir')
         : 'Denetimi Bitir'}</button>` : ''}
     </div>`;
+  // Veri okunurken başka ekrana geçildiyse (ör. yeni denetim formu) geç kalan çizim ekranı ezmesin.
+  if (currentView !== 'inspection' || currentDenetimId !== d.id) return;
   document.getElementById('app').innerHTML = html;
 
   if (stickyNav) {

@@ -92,6 +92,7 @@ async function fotografBlob(foto) {
 
 async function fotografDepodanSil(objectPath) {
   if (!objectPath) throw new Error('Fotoğrafın sunucu yolu bulunamadı');
+  if (await cihazPasifMi()) throw new Error('Bu hesap başka bir cihazda açık; fotoğraf silinmedi');
   // Supabase Storage silme API'si bucket endpoint'ine JSON prefixes listesi ister.
   // Dosya yoluna boş gövdeli DELETE, Content-Type: application/json nedeniyle 400 döner.
   const response = await API.authFetch('/storage/v1/object/denetim-fotograflari', {
@@ -127,7 +128,7 @@ async function fotografSekmesi() {
       object_path: `${currentDenetimId}/${kat}/${id}.jpg`, mime_type: 'image/jpeg', size_bytes: sikistirilmis.size,
       width, height, created_by: API.email, created_at: new Date().toISOString(), blob: sikistirilmis, sync_status: 'pending' };
     await DB.put('fotograflar', foto);
-    try { await fotografYukle(foto); } catch (error) { console.warn(error); }
+    try { if (!(await cihazPasifMi())) await fotografYukle(foto); } catch (error) { console.warn(error); }
     tumFotograflar.push(foto);
     return foto;
   };

@@ -83,6 +83,7 @@ async function showList({ arkaPlan = false } = {}) {
     activeFr65VersionListener = null;
   }
   const leavingInspection = currentView === 'inspection' && !!currentDenetimId;
+  const baslangicGorunumu = currentView;
   let denetimler, sahaAll;
   if (leavingInspection) app.style.pointerEvents = 'none';
   if (leavingInspection) {
@@ -110,6 +111,8 @@ async function showList({ arkaPlan = false } = {}) {
     throw error;
   }
   if (arkaPlan && currentView !== 'list') return false;
+  // Veri okunurken başka bir ekran açıldıysa (art arda iki "listeye dön") geç kalan çağrı onu ezmez.
+  if (currentView !== baslangicGorunumu && currentView !== 'list') { app.style.pointerEvents = ''; return false; }
   if (leavingInspection) {
     if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
     transitioningId = null;
@@ -152,7 +155,21 @@ async function showList({ arkaPlan = false } = {}) {
     </div>`;
   app.style.pointerEvents = '';
   const dl = document.getElementById('dlist');
-  erisimPaneliCiz().catch(error => console.warn('Erişim paneli çizilemedi', error.message));
+  // Sayfa düğmeleri hemen bağlanır: aşağıdaki beklemeler sırasında yapılan dokunuş kaybolmasın.
+  const btnYeni = document.getElementById('btnYeni');
+  if (btnYeni) btnYeni.onclick = showYeniForm;
+  const btnYedekSec = document.getElementById('btnYedekSec');
+  if (btnYedekSec) btnYedekSec.onclick = yedekSecimiGoster;
+  const btnYedekGeri = document.getElementById('btnYedekGeri');
+  if (btnYedekGeri) btnYedekGeri.onclick = yedekGeriYuklemeGoster;
+  const btnTanilama = document.getElementById('btnTanilama');
+  if (btnTanilama) btnTanilama.onclick = tanilamaPaylas;
+  const btnCihazDurum = document.getElementById('btnCihazDurum');
+  if (btnCihazDurum) btnCihazDurum.onclick = cihazDurumlariniGoster;
+  // Önce cihazdaki son bilgi çizilir; yönetim için liste her açılışta sunucudan tazelenir.
+  erisimPaneliCiz()
+    .then(() => (Profile.canSeeAllInspections ? erisimBilgisiniYenile().then(erisimPaneliCiz) : null))
+    .catch(error => console.warn('Erişim paneli çizilemedi', error.message));
 
   // "Kaldığın yerden devam et" — en son açılan, tamamlanmamış, görünür denetim.
   const sonKayit = await DB.kvGet('last_inspection');
@@ -289,16 +306,6 @@ async function showList({ arkaPlan = false } = {}) {
     applyListFilters();
   };
   applyListFilters();
-  const btnYeni = document.getElementById('btnYeni');
-  if (btnYeni) btnYeni.onclick = showYeniForm;
-  const btnYedekSec = document.getElementById('btnYedekSec');
-  if (btnYedekSec) btnYedekSec.onclick = yedekSecimiGoster;
-  const btnYedekGeri = document.getElementById('btnYedekGeri');
-  if (btnYedekGeri) btnYedekGeri.onclick = yedekGeriYuklemeGoster;
-  const btnTanilama = document.getElementById('btnTanilama');
-  if (btnTanilama) btnTanilama.onclick = tanilamaPaylas;
-  const btnCihazDurum = document.getElementById('btnCihazDurum');
-  if (btnCihazDurum) btnCihazDurum.onclick = cihazDurumlariniGoster;
 }
 
 async function showTamamlananDenetimSecimi(d, rows = []) {
@@ -315,6 +322,10 @@ async function showTamamlananDenetimSecimi(d, rows = []) {
       // İnceleme seçeneği çevrimdışıyken de kullanılabilsin; takip kararı
       // kaynak maddeler cihaza indikten sonra görünür olacaktır.
     }
+  }
+  // Yeni verilen takip onayı hemen görünsün; zayıf bağlantıda pencere en çok 3 sn bekler.
+  if (takipKaynagiUygunMu(d) && !canStartFollowup(d)) {
+    await Promise.race([erisimBilgisiniYenile(), new Promise(coz => setTimeout(coz, 3000))]);
   }
   const ov = document.createElement('div');
   ov.className = 'overlay';

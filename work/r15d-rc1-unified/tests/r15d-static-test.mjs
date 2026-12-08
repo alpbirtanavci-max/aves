@@ -117,10 +117,10 @@ const closureSummaryCards = closureSummaryContext.AVES_KAPANIS_GUVEN_OZETI.kartl
 const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
-test('index R15D rc3.21.6 sürümü', index.includes('R15D-RC3.21.6</b>'));
-test('app R15D rc3.21.6 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.21.6'"));
-test('service worker rc3.21.6 cache', sw.includes("aves-saha-r15d-rc3216'"));
-test('uygulama manifesti rc3.21.6 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.21.6"'));
+test('index R15D rc3.22.0 sürümü', index.includes('R15D-RC3.22.0</b>'));
+test('app R15D rc3.22.0 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.0'"));
+test('service worker rc3.22.0 cache', sw.includes("aves-saha-r15d-rc3220'"));
+test('uygulama manifesti rc3.22.0 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.0"'));
 test('FR.65 araç modülü ana sayfada ve çevrimdışı pakette yükleniyor',
   index.includes('<script src="fr65-saha-tools.js"></script>') &&
   app.includes("'./fr65-saha-tools.js'") && sw.includes("'./fr65-saha-tools.js'"));

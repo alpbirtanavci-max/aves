@@ -48,6 +48,18 @@ jobs:
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
         run: node work/r15d-rc1-unified/tests/smoke/demo-duman-testi.mjs
+      - name: Erisim kurallari ve tek cihaz duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      - name: Yedek ve fotograf duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/yedek-foto-duman-testi.mjs
+      - name: Zayif sinyalde acilis (service worker)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/sw-test.mjs
 
   duman-testi-safari:
     name: Duman testi (Safari / WebKit motoru)
@@ -81,6 +93,18 @@ jobs:
         env:
           PLAYWRIGHT_BROWSER: webkit
         run: node work/r15d-rc1-unified/tests/smoke/demo-duman-testi.mjs
+      - name: Erisim kurallari ve tek cihaz duman testi (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      - name: Yedek ve fotograf duman testi (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/yedek-foto-duman-testi.mjs
+      - name: Zayif sinyalde acilis (service worker) (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/sw-test.mjs
 
   rls-test:
     name: RLS dort-persona senaryo testi
