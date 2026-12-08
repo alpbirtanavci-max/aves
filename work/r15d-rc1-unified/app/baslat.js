@@ -125,7 +125,7 @@ window.addEventListener('pagehide', flushOnHide);
   try { await ensurePersistentStorage(); } catch {}
   await API.loadSession();
   document.getElementById('btnLogout').onclick = async () => {
-    if (confirm('Çıkış yapılsın mı? (Cihazdaki veriler korunur)')) { await API.logout(); Profile.clear(); UI.showLogin(); }
+    if (confirm('Çıkış yapılsın mı? (Cihazdaki veriler korunur)')) { await API.logout(); Profile.clear(); document.getElementById('cihazBandi')?.remove(); UI.showLogin(); }
   };
   Sync.start();
   if (API.loggedIn) {

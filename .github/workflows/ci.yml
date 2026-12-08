@@ -139,3 +139,7 @@ jobs:
         run: $PSQL -f work/r15d-rc1-unified/database/89_r15d_rc3220_erisim_kurallari.sql
       - name: Erisim kurallari senaryolari (gorunurluk, 24 saat, takip onayi, silme)
         run: $PSQL -f work/r15d-rc1-unified/tests/database/89_erisim_kurallari.sql
+      - name: Migration 90 uygula (tek cihaz)
+        run: $PSQL -f work/r15d-rc1-unified/database/90_r15d_rc3220_tek_cihaz.sql
+      - name: Tek cihaz senaryolari
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/90_tek_cihaz.sql

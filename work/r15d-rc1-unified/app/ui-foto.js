@@ -70,7 +70,7 @@ function bekleyenFotograflariYukle() {
 }
 
 async function fotograflariSirayaYukle() {
-  if (!navigator.onLine || !API.loggedIn) return;
+  if (!navigator.onLine || !API.loggedIn || await cihazPasifMi()) return;
   const all = await DB.all('fotograflar');
   let degisti = false;
   const demoIdleri = new Set(await AVES_DEMO.idler());

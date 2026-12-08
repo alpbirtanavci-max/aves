@@ -51,6 +51,35 @@ try {
     assert.equal(await durum(), true);
   });
 
+  await report.step('tek cihaz: başka cihaz devralınca gönderilmez, kayıt kuyrukta bekler', async () => {
+    const t = m.fake.tables;
+    m.fake.state.tekCihaz = true;
+    assert.equal(t.aktif_cihaz.length, 1, 'giriş yapan cihaz aktif olmalı');
+    t.denetimler.push(kayit('calisan', {}));
+    await m.page.evaluate(() => Sync.full());
+    t.aktif_cihaz[0].cihaz_id = 'baska-cihaz';
+    await m.page.evaluate(async () => {
+      const d = await DB.get('denetimler', 'calisan'); d.dosya_no = 'X1';
+      await localWrite('denetimler', d, 'denetimler'); await Sync.full();
+    });
+    await m.page.waitForSelector('#cihazBandi');
+    assert.notEqual(t.denetimler.find(d => d.id === 'calisan').dosya_no, 'X1');
+    // Kontrol ile gönderim arasında devralınırsa sunucu reddeder; kalem yine bekler.
+    const durumlar = await m.page.evaluate(async () => {
+      const asil = window.cihazKontrol; window.cihazKontrol = async () => false;
+      try { await Sync.full(); } finally { window.cihazKontrol = asil; }
+      return (await DB.outboxAll()).map(i => i.sync_status || 'pending');
+    });
+    assert.deepEqual(durumlar, ['pending']);
+  });
+
+  await report.step('tek cihaz: "Bu cihazda devam et" ile bekleyen kayıt gönderilir', async () => {
+    await m.page.click('#cihazDevam');
+    await until(async () => m.fake.tables.denetimler.find(d => d.id === 'calisan').dosya_no === 'X1', 'gönderilmedi');
+    await m.page.waitForSelector('#cihazBandi', { state: 'detached' });
+    assert.equal(await m.page.evaluate(() => DB.outboxCount()), 0);
+  });
+
   const y = await oturum(browser, app.url, yonetici, t => t.denetimler.push(
     kayit('devam', {}), kayit('biten', { denetim_durumu: 'Çalışma Tamamlandı', ilk_tamamlanma_at: saatOnce(1) })));
 
@@ -77,7 +106,12 @@ try {
     assert.equal(y.fake.tables.takip_talepleri[0].atanan_email, muhendis.email);
   });
 
-  await report.step('sayfa hatası yok', async () => { assert.deepEqual([...m.errors, ...y.errors], []); });
+  await report.step('sayfa hatası yok (eski cihaza verilen tek 403 dışında)', async () => {
+    const hatalar = [...m.errors, ...y.errors];
+    const beklenmeyen = hatalar.filter(h => !h.includes('status of 403'));
+    assert.deepEqual(beklenmeyen, [], JSON.stringify(beklenmeyen));
+    assert.equal(hatalar.length - beklenmeyen.length, 1, JSON.stringify(hatalar));
+  });
 } finally {
   await browser.close();
   app.close();

@@ -272,6 +272,8 @@ const Sync = (() => {
       const items = (await DB.outboxAll()).filter(item =>
         !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
       );
+      // Hesap başka cihazdaysa hiçbir şey gönderilmez; kuyruk olduğu gibi bekler.
+      if (items.length && typeof cihazKontrol === 'function' && await cihazKontrol()) return false;
       for (const queued of items) {
         // Önceki kalemin senkronu bu kalemi (ör. expected_updated_at) yeniden eşlemiş olabilir;
         // başta okunan eski kopya DB'deki güncel kalemi ezmesin diye her turda yeniden okunur.
@@ -338,6 +340,13 @@ const Sync = (() => {
           await DB.outboxDel(item.seq);
           gonderilen++;
         } catch (e) {
+          if (String(e && e.message).includes('AVES_ESKI_CIHAZ')) {
+            item.sync_status = 'pending';
+            await DB.outboxPut(item);
+            if (typeof cihazDurumunuYaz === 'function') await cihazDurumunuYaz(true);
+            allSent = false;
+            break;
+          }
           if (kaliciDogrulamaReddi(e)) {
             // Sunucu kaydı kalıcı olarak reddetti (ör. check/not-null kısıtı). Aynı denetimin kalan işlemleri
             // onsuz anlamsızdır; hepsi cihazda korunur, diğer denetimlerin gönderimi sürer.
@@ -866,6 +875,7 @@ const Sync = (() => {
     window.addEventListener('offline', updatePill);
     setInterval(() => { pushOutbox().then(pdfGonder).then(fotoGonder).catch(() => {}); }, 20000);
     setInterval(() => { durumBildir(); }, 60000);
+    setInterval(() => { if (typeof cihazKontrol === 'function') cihazKontrol().catch(() => {}); }, 60000);
     setInterval(() => { updatePill(); }, 30000); // bekleme süresi (ör. "12 dk") ekranda kendiliğinden güncellensin
     window.addEventListener('online', () => { durumBildir({ zorla: true }); });
     updatePill();

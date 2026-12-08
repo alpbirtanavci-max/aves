@@ -30,6 +30,7 @@ function showLogin(err) {
     try {
       await API.login(document.getElementById('lgEmail').value.trim(), document.getElementById('lgPass').value);
       toast('Hoş geldiniz');
+      await girisCihaziSahiplen();
       await afterLogin();
     } catch (e) {
       showLogin(e.message.includes('Invalid') ? 'E-posta veya şifre hatalı' : e.message);
@@ -60,6 +61,7 @@ async function afterLogin() {
     const have = await DB.kvGet('kutuphane_ok');
     if (!have) { showLogin('İlk giriş için internet gerekli (madde kütüphanesi indirilecek)'); return; }
   }
+  cihazKontrol().catch(() => {});
   Sync.full();
   showList();
 }

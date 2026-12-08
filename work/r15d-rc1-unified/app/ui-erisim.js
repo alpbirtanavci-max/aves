@@ -110,3 +110,74 @@ async function erisimPaneliCiz() {
     }
   }; });
 }
+
+/* ---- Tek cihaz (migration 90): giriş yapan cihaz aktif olur; pasif cihaz göndermez, hiçbir şey silmez. ---- */
+async function cihazPasifMi() { return !!(await DB.kvGet('cihaz_pasif')); }
+
+async function cihazDurumunuYaz(pasif) {
+  await DB.kvSet('cihaz_pasif', pasif);
+  cihazBandiCiz(pasif);
+}
+
+async function aktifCihazKaydi() {
+  const rows = await API.select('aktif_cihaz', 'select=cihaz_id&limit=1'); // RLS yalnız kendi satırını verir
+  return rows[0] || null;
+}
+
+async function cihaziSahiplen() {
+  try { await API.rpc('aves_cihazi_aktiflestir', { p_cihaz: await getDeviceId() }); }
+  catch (error) { if (error.status !== 404) return false; }
+  await cihazDurumunuYaz(false);
+  return true;
+}
+
+async function cihazKontrol() {
+  if (!navigator.onLine || !API.loggedIn) return cihazPasifMi();
+  try {
+    const kayit = await aktifCihazKaydi();
+    if (!kayit) { await cihaziSahiplen(); return false; }
+    const pasif = kayit.cihaz_id !== await getDeviceId();
+    await cihazDurumunuYaz(pasif);
+    return pasif;
+  } catch (error) {
+    if (error.status === 404) { await cihazDurumunuYaz(false); return false; }
+    return cihazPasifMi(); // bağlantı sorunu: son bilinen durum
+  }
+}
+
+async function bekleyenKayitSayisi() {
+  return (await DB.outboxCount()) + (Number(await DB.kvGet('bekleyen_foto_sayi')) || 0);
+}
+
+const devralmaUyarisi = (n) => `Bu cihazda gönderilmemiş ${n} kayıt var. Gönderilirse diğer cihazda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu cihazda devam et ve gönder.\nİptal: gönderme (kayıtlar bu cihazda kalır).`;
+
+async function girisCihaziSahiplen() {
+  try {
+    const kayit = await aktifCihazKaydi();
+    const bekleyen = await bekleyenKayitSayisi();
+    if (kayit && kayit.cihaz_id !== await getDeviceId() && bekleyen > 0 && !confirm(devralmaUyarisi(bekleyen))) {
+      await cihazDurumunuYaz(true);
+      return;
+    }
+  } catch { /* sunucu kuralı yoksa ya da bağlantı zayıfsa giriş engellenmez */ }
+  await cihaziSahiplen();
+}
+
+function cihazBandiCiz(pasif) {
+  let bant = document.getElementById('cihazBandi');
+  if (!pasif || !API.loggedIn) { if (bant) bant.remove(); return; }
+  if (bant) return;
+  bant = document.createElement('div');
+  bant.id = 'cihazBandi';
+  bant.className = 'sync-review-row';
+  bant.setAttribute('role', 'alert');
+  bant.innerHTML = '<b>Bu hesap başka bir cihazda açık</b><small>Bu cihazdaki kayıtlar gönderilmiyor; silinmez.</small><button type="button" class="btn btn-primary" id="cihazDevam">Bu cihazda devam et</button>';
+  document.getElementById('app').before(bant);
+  bant.querySelector('button').onclick = async () => {
+    if (!navigator.onLine) { toast('Bunun için internet bağlantısı gerekir'); return; }
+    const bekleyen = await bekleyenKayitSayisi();
+    if (bekleyen > 0 && !confirm(devralmaUyarisi(bekleyen))) return;
+    if (await cihaziSahiplen()) await Sync.full();
+    else toast('Sunucuya ulaşılamadı; yeniden deneyin');
+  };
+}

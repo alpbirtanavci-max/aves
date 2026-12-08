@@ -130,6 +130,11 @@ export function createFakeSupabase({ profile, now = () => new Date().toISOString
     const table = tables[m[1]];
     const { params, filters } = parseFilters(url.search);
 
+    // Migration 90 karşılığı: aktif cihaz kayıtlıysa başka cihazdan yazma reddedilir.
+    if (state.tekCihaz && method !== 'GET' && ['denetimler', 'saha_kontrol', 'denetim_degisim_gecmisi', 'denetim_fotograflari', 'denetim_teknik_pdf'].includes(m[1])
+        && tables.aktif_cihaz[0] && tables.aktif_cihaz[0].cihaz_id !== req.headers()['x-aves-cihaz']) {
+      return route.fulfill(json(403, { code: '42501', message: 'AVES_ESKI_CIHAZ: hesap başka cihazda açık' }));
+    }
     if (method === 'GET') {
       let rows = table.filter(r => matches(r, filters));
       const limit = Number(params.get('limit') || 1000), offset = Number(params.get('offset') || 0);

@@ -16,6 +16,7 @@ const API = (() => {
       'Content-Type': 'application/json',
     }, opts.headers || {});
     if (session) headers['Authorization'] = 'Bearer ' + session.access_token;
+    if (path.startsWith('/rest/v1/')) headers['x-aves-cihaz'] = await getDeviceId(); // tek cihaz kuralı
     const resp = await fetch(CONFIG.url + path, Object.assign({}, opts, { headers }));
     if (resp.status === 401 && retry && session && session.refresh_token) {
       const ok = await refresh();
@@ -180,7 +181,7 @@ const API = (() => {
   async function del(table, filter) {
     const resp = await authFetch(`/rest/v1/${table}?${filter}`, { method: 'DELETE' });
     if (!resp.ok) {
-      const err = new Error(`${table} silinemedi (${resp.status})`);
+      const err = new Error(`${table} silinemedi (${resp.status}): ${(await resp.text()).slice(0,200)}`);
       err.status = resp.status;
       throw err;
     }
