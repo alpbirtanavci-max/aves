@@ -93,6 +93,7 @@ async function showList({ arkaPlan = false } = {}) {
     }
   }
   try {
+    await erisimOnbellegiYukle();
     denetimler = (await DB.all('denetimler'))
       .filter(denetimGorunebilirMi)
       .sort((a,b) => (b.denetim_tarihi || b.created_at || '').localeCompare(a.denetim_tarihi || a.created_at || ''));
@@ -143,11 +144,13 @@ async function showList({ arkaPlan = false } = {}) {
       </div>
       <div id="dlist">${denetimler.length ? '' : '<div class="empty">Görüntüleyebileceğiniz denetim yok.<br>Denetçiler yalnızca kendi denetimlerini görür.</div>'}</div>
       <div class="empty hidden" id="listNoResult">Arama ölçütlerine uyan denetim bulunamadı.</div>
+      <div id="erisimPanel"></div>
       <div class="backup-bar"><button type="button" class="backup-link" id="btnYedekSec">💾 Yedek al…</button><button type="button" class="backup-link" id="btnYedekGeri">📂 Yedekten geri yükle…</button><button type="button" class="backup-link" id="btnTanilama">🩺 Tanılama bilgisini paylaş</button>${Profile.canSeeAllInspections ? '<button type="button" class="backup-link" id="btnCihazDurum">📡 Cihaz senkron durumları</button>' : ''}</div>
       <div class="about-note">Bu uygulama saha kontrol yardımcısıdır; resmi muayene formu veya rapor yerine geçmez.</div>
     </div>`;
   app.style.pointerEvents = '';
   const dl = document.getElementById('dlist');
+  erisimPaneliCiz().catch(error => console.warn('Erişim paneli çizilemedi', error.message));
 
   // "Kaldığın yerden devam et" — en son açılan, tamamlanmamış, görünür denetim.
   const sonKayit = await DB.kvGet('last_inspection');
@@ -326,6 +329,9 @@ async function showTamamlananDenetimSecimi(d, rows = []) {
       <button class="mode-choice" id="completedSummary"><b>Tamamlanmış Denetim Özeti</b><span>Sonuçları, uygunsuzlukları, fotoğraf arşiv durumunu ve takip bilgisini kısa özet olarak gösterir.</span></button>
       <button class="mode-choice" id="completedHandover"><b>Devir Teslim</b><span>Denetimin tamamlandığını başka bir yetkiliye bildirir; ilk denetçi ve geçmiş kayıtları değişmez.</span></button>
       ${canStartFollowup(d, tamamlananRows) ? '<button class="mode-choice followup" id="completedFollowup"><b>Takip Denetimi</b><span>Önceki sonuçlara bağlı yeni ve bağımsız bir Modül G takip denetimi oluşturur.</span></button>' : ''}
+      ${takipKaynagiUygunMu(d) && !canStartFollowup(d) ? (erisimDurumu.talepler.some(t => t.kaynak_denetim_id === d.id && t.durum === 'bekliyor')
+        ? '<div class="photo-help">Takip talebi yönetici onayı bekliyor.</div>'
+        : '<button class="mode-choice followup" id="completedFollowupRequest"><b>Takip İste</b><span>Takip denetimi yönetici onayıyla açılır.</span></button>') : ''}
       ${kontrolProfili(d) !== KONTROL_PROFILLERI.TAM ? '<div class="photo-help">Takip denetimi yalnız Modül G için kullanılabilir.</div>' : ''}
     </div>`;
   document.body.appendChild(ov);
@@ -335,6 +341,8 @@ async function showTamamlananDenetimSecimi(d, rows = []) {
   ov.querySelector('#completedReview').onclick = () => { close(); showDenetim(d.id, true); };
   ov.querySelector('#completedSummary').onclick = async () => { close(); await tamamlanmisDenetimOzetiniGoster(d, tamamlananRows); };
   ov.querySelector('#completedHandover').onclick = async () => { close(); await denetimDevirTesliminiGoster(d); };
+  const istek = ov.querySelector('#completedFollowupRequest');
+  if (istek) istek.onclick = async () => { istek.disabled = true; if (await takipTalebiGonder(d)) close(); else istek.disabled = false; };
   const followup = ov.querySelector('#completedFollowup');
   if (followup) followup.onclick = async () => {
     const takipMesaji = 'Önceki denetim değiştirilmeyecek. Ona bağlı yeni bir Modül G takip denetimi oluşturulsun mu?';
@@ -355,7 +363,7 @@ async function showTamamlananDenetimSecimi(d, rows = []) {
     try {
       const yeniId = await takipDenetimiOlustur(takipKaynak);
       close();
-      await showDenetim(yeniId, false, 'previous_bad');
+      await showDenetim(yeniId, !canEditDenetim(await DB.get('denetimler', yeniId)), 'previous_bad');
     } catch (error) {
       followup.disabled = false;
       followup.querySelector('b').textContent = 'Takip Denetimi';
@@ -458,8 +466,8 @@ async function takipDenetimiOlustur(kaynak) {
     takip_ana_denetim_id: anaId,
     takip_onceki_denetim_id: kaynak.id,
     takip_sira_no: takipSira,
-    takip_atanan_email: Profile.email,
-    takip_atanan_ad: Profile.name,
+    takip_atanan_email: takipOnayi(kaynak)?.atanan_email || Profile.email,
+    takip_atanan_ad: takipOnayi(kaynak)?.atanan_ad || Profile.name,
     takip_atama_at: now,
     takip_onceki_seri_numaralari: seriNumaralariNormalize(kaynak.seri_numaralari),
     saha_tamamlandi_at: null,

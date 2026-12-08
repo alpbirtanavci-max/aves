@@ -115,6 +115,19 @@ begin
   if v_n <> 1 then raise exception 'FAIL 5: onay tüketilmedi'; end if;
   raise notice 'PASS 5: takip onayı';
 
+  -- 5b. Takip başkasına atanmışsa ilk denetçi cevap yazamaz; ilk gönderimin aynen tekrarı serbesttir.
+  reset role;
+  insert into public.saha_kontrol (id, denetim_id, madde_id, sira_no, bolum, standart_grubu, kontrol_basligi, durum)
+  values ('89100000-0000-4000-8000-000000000009', '89000000-0000-4000-8000-000000000009', 'M1', 1, 'A', 'G', 'k', null);
+  set local role authenticated;
+  perform pg_temp.kim('a89@test.local');
+  update public.saha_kontrol set durum = null where id = '89100000-0000-4000-8000-000000000009';
+  v_hata := false;
+  begin update public.saha_kontrol set durum = 'Uygulanmaz' where id = '89100000-0000-4000-8000-000000000009';
+  exception when check_violation then v_hata := true; end;
+  if not v_hata then raise exception 'FAIL 5b: atanmamış ilk denetçi cevap yazdı'; end if;
+  raise notice 'PASS 5b: takipte yalnız atanan yazar';
+
   -- 6. Silme: mühendis silemez; yönetici göremediği devam eden kaydı işlevle siler.
   perform pg_temp.kim('a89@test.local');
   v_hata := false;

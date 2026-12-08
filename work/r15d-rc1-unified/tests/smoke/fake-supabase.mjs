@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 
 export function createFakeSupabase({ profile, now = () => new Date().toISOString() }) {
-  const tables = { denetimler: [], saha_kontrol: [], denetim_fotograflari: [], madde_kutuphanesi: [], denetim_degisim_gecmisi: [], kullanici_profilleri: [profile], kutuphane_bolum_surumleri: [], cihaz_senkron_durumu: [], denetim_teknik_pdf: [] };
+  const tables = { denetimler: [], saha_kontrol: [], denetim_fotograflari: [], madde_kutuphanesi: [], denetim_degisim_gecmisi: [], kullanici_profilleri: [profile], kutuphane_bolum_surumleri: [], cihaz_senkron_durumu: [], denetim_teknik_pdf: [], takip_talepleri: [], aktif_cihaz: [] };
   // Özel depolama: yol -> bayt (yalnız teknik PDF kovası gerçekçi; diğer kovalar eskisi gibi 200 döner).
   const storage = new Map();
   // Madde kütüphanesi: repodaki gerçek tohum veri (uygulama >=900 madde ister).
@@ -104,6 +104,27 @@ export function createFakeSupabase({ profile, now = () => new Date().toISOString
       return route.fulfill(json(200, silinecek.map(name => ({ name }))));
     }
     if (url.pathname.startsWith('/storage/')) return route.fulfill(json(200, { Key: 'x' }));
+    const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname);
+    if (rpc) {
+      let arg = {};
+      try { arg = JSON.parse(req.postData() || '{}'); } catch { /* boş */ }
+      const yonetim = ['yonetici', 'teknik_mudur'].includes(profile.rol);
+      if (rpc[1] === 'aves_devam_eden_denetimler') {
+        return route.fulfill(json(200, !yonetim ? [] : tables.denetimler
+          .filter(d => d.olusturan_email !== profile.email && d.denetim_durumu !== 'Çalışma Tamamlandı' && !d.ilk_tamamlanma_at)
+          .map(d => ({ ...d, cevap_sayisi: tables.saha_kontrol.filter(r => r.denetim_id === d.id && r.durum).length, foto_sayisi: 0 }))));
+      }
+      if (rpc[1] === 'aves_denetim_sil') {
+        const k = tables.denetimler.findIndex(d => d.id === arg.p_id);
+        if (!yonetim || k < 0) return route.fulfill(json(403, { message: 'yetki yok' }));
+        tables.denetimler.splice(k, 1);
+        return route.fulfill(json(200, null));
+      }
+      if (rpc[1] === 'aves_cihazi_aktiflestir') {
+        tables.aktif_cihaz.splice(0, tables.aktif_cihaz.length, { email: profile.email, cihaz_id: arg.p_cihaz });
+        return route.fulfill(json(200, null));
+      }
+    }
     const m = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname);
     if (!m || !tables[m[1]]) { entry.unhandled = true; return route.fulfill(json(404, { message: 'sahte sunucuda yok: ' + url.pathname })); }
     const table = tables[m[1]];

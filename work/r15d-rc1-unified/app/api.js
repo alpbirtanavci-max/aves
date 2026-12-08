@@ -91,6 +91,17 @@ const API = (() => {
     }
   }
 
+  async function rpc(name, args) {
+    const resp = await authFetch(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(args || {}) });
+    if (!resp.ok) {
+      const err = new Error(`${name} çalıştırılamadı (${resp.status})`);
+      err.status = resp.status;
+      throw err;
+    }
+    const metin = await resp.text();
+    return metin ? JSON.parse(metin) : null;
+  }
+
   async function insertIgnoreDuplicates(table, rows) {
     const resp = await authFetch(`/rest/v1/${table}`, {
       method: 'POST',
@@ -175,7 +186,7 @@ const API = (() => {
     }
   }
 
-  return { loadSession, login, logout, select, selectPaged, upsert, insertIgnoreDuplicates, conditionalUpdate, del, authFetch,
+  return { loadSession, login, logout, rpc, select, selectPaged, upsert, insertIgnoreDuplicates, conditionalUpdate, del, authFetch,
     get email() { return session ? session.email : null; },
     get loggedIn() { return !!session; } };
 })();

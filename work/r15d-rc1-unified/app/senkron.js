@@ -599,6 +599,7 @@ const Sync = (() => {
       if (!sent) return false; // yerel değişiklik sunucuya gitmediyse PULL ile üzerine yazma
       await pullKutuphane();
       await pullDenetimler();
+      if (typeof erisimBilgisiniYenile === 'function') await erisimBilgisiniYenile();
       if (UI.currentDenetimId) {
         await pullSaha(UI.currentDenetimId);
         await pullGecmis(UI.currentDenetimId);
@@ -681,7 +682,7 @@ const Sync = (() => {
   function redSebebi(items) {
     const metin = (items.find(it => it.last_error_message && !/^Bağlı denetim/.test(it.last_error_message)) || {}).last_error_message || '';
     const m = metin.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-    return (m ? m[1].replace(/\\"/g, '"') : metin).slice(0, 200);
+    return (m ? m[1].replace(/\\"/g, '"') : metin).replace(/^AVES_\w+:\s*/, '').slice(0, 200);
   }
 
   async function syncCenter() {

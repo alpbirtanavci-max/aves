@@ -1,0 +1,85 @@
+// Duman testi: yönetici bitmemişi açamaz (liste bilgisi + silme), 24 saat kuralı, takip isteme/onaylama.
+import assert from 'node:assert/strict';
+import { startApp, launch, newSession, createReporter } from './harness.mjs';
+
+const muhendis = { email: 'muhendis@test.local', ad_soyad: 'Test Mühendis', aktif: true, rol: 'muhendis' };
+const yonetici = { email: 'yonetici@test.local', ad_soyad: 'Test Yönetici', aktif: true, rol: 'yonetici' };
+const saatOnce = n => new Date(Date.now() - n * 3600e3).toISOString();
+const kayit = (id, ek) => ({ id, musteri_unvani: 'Firma ' + id, asansor_seri_no: 'S-' + id, olusturan_email: muhendis.email, olusturan_ad: muhendis.ad_soyad, modul: 'Modül G', denetim_turu: 'Modül G - Birim Doğrulaması', kontrol_profili: 'modul_g_tam', ana_standart: '81-20', makine_dairesi_tipi: 'MR', denetim_durumu: 'Devam Ediyor', denetim_tarihi: '2026-12-01', created_at: saatOnce(30), updated_at: saatOnce(2), ...ek });
+
+async function until(check, message, ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await check()) return; await new Promise(r => setTimeout(r, 150)); }
+  assert.fail(message);
+}
+async function oturum(browser, url, persona, hazirla) {
+  const s = await newSession(browser, url, persona);
+  s.page.on('dialog', d => d.accept());
+  hazirla(s.fake.tables);
+  await s.page.waitForSelector('#lgEmail');
+  await s.page.fill('#lgEmail', persona.email);
+  await s.page.fill('#lgPass', 'yalniz-sahte-sunucu');
+  await s.page.click('#lgBtn');
+  await s.page.waitForSelector('#dlist', { timeout: 60000 });
+  return s;
+}
+
+const report = createReporter();
+const app = await startApp();
+const browser = await launch();
+try {
+  const m = await oturum(browser, app.url, muhendis, t => t.denetimler.push(
+    kayit('yeni-biten', { denetim_durumu: 'Çalışma Tamamlandı', ilk_tamamlanma_at: saatOnce(1) }),
+    kayit('eski-biten', { denetim_durumu: 'Çalışma Tamamlandı', ilk_tamamlanma_at: saatOnce(25) })));
+
+  await report.step('24 saat: süresi dolmayan düzeltmeye açılabilir, dolan açılamaz ve yazılamaz', async () => {
+    await until(() => m.page.evaluate(async () => !!(await DB.get('denetimler', 'eski-biten'))), 'kayıtlar inmedi');
+    const r = await m.page.evaluate(async () => {
+      const yeni = await DB.get('denetimler', 'yeni-biten'), eski = await DB.get('denetimler', 'eski-biten');
+      return [canReopenDenetim(yeni), canReopenDenetim(eski), canEditDenetim({ ...eski, denetim_durumu: 'Gözden Geçirme' })];
+    });
+    assert.deepEqual(r, [true, false, false]);
+  });
+
+  await report.step('takip: onay yokken yalnız istenir; onaydan sonra oluşturulabilir', async () => {
+    const durum = () => m.page.evaluate(async () => canStartFollowup(await DB.get('denetimler', 'yeni-biten')));
+    assert.equal(await durum(), false);
+    await m.page.evaluate(async () => takipTalebiGonder(await DB.get('denetimler', 'yeni-biten')));
+    assert.equal(m.fake.tables.takip_talepleri.length, 1);
+    Object.assign(m.fake.tables.takip_talepleri[0], { durum: 'onaylandi' });
+    await m.page.evaluate(() => Sync.full());
+    assert.equal(await durum(), true);
+  });
+
+  const y = await oturum(browser, app.url, yonetici, t => t.denetimler.push(
+    kayit('devam', {}), kayit('biten', { denetim_durumu: 'Çalışma Tamamlandı', ilk_tamamlanma_at: saatOnce(1) })));
+
+  await report.step('yönetici: bitmemiş kayıt listede açılamaz, yalnız bilgi satırı görünür', async () => {
+    await y.page.evaluate(async () => { await Sync.full(); await showList(); });
+    await y.page.waitForSelector('[data-devam="devam"]');
+    const r = await y.page.evaluate(() => ({ kartlar: document.getElementById('dlist').innerText, bilgi: document.querySelector('[data-devam="devam"]').innerText }));
+    assert.ok(!r.kartlar.includes('Firma devam'), 'bitmemiş kayıt açılabilir kart olarak görünüyor');
+    assert.ok(r.kartlar.includes('Firma biten'));
+    assert.match(r.bilgi, /Firma devam[\s\S]*0 cevap/);
+  });
+
+  await report.step('yönetici boş denetimi siler', async () => {
+    await y.page.click('[data-devam-sil="devam"]');
+    await until(async () => !y.fake.tables.denetimler.some(d => d.id === 'devam'), 'sunucudan silinmedi');
+    await y.page.waitForSelector('[data-devam="devam"]', { state: 'detached' });
+  });
+
+  await report.step('yönetici takip talebini mühendis seçerek onaylar', async () => {
+    y.fake.tables.takip_talepleri.push({ id: 't1', kaynak_denetim_id: 'biten', kaynak_etiketi: 'Firma biten', isteyen_email: muhendis.email, isteyen_ad: muhendis.ad_soyad, durum: 'bekliyor' });
+    await y.page.evaluate(async () => { await Sync.full(); await showList(); });
+    await y.page.click('[data-talep-onay="t1"]');
+    await until(async () => y.fake.tables.takip_talepleri[0].durum === 'onaylandi', 'onaylanmadı');
+    assert.equal(y.fake.tables.takip_talepleri[0].atanan_email, muhendis.email);
+  });
+
+  await report.step('sayfa hatası yok', async () => { assert.deepEqual([...m.errors, ...y.errors], []); });
+} finally {
+  await browser.close();
+  app.close();
+}
+process.exit(report.summary() ? 1 : 0);

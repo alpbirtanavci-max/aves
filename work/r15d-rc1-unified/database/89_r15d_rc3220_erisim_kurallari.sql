@@ -98,6 +98,38 @@ begin
   end loop;
 end $$;
 
+-- Takip başkasına atanmışsa cevapları yalnız atanan (veya yönetim) değiştirir.
+-- Yalnız cevap alanları karşılaştırılır: ilk gönderimin aynen tekrarı reddedilmez.
+create or replace function public.aves_takip_yazan_siniri()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare v_atanan text; v_alanlar text[]; a text;
+begin
+  if current_user <> 'authenticated' or public.aves_tum_denetimleri_gorebilir_mi() then return new; end if;
+  if tg_table_name = 'denetimler' then
+    v_atanan := old.takip_atanan_email;
+    v_alanlar := array['denetim_durumu', 'denetim_form_kayitlari', 'seri_numaralari'];
+  else
+    select d.takip_atanan_email into v_atanan from public.denetimler d where d.id = new.denetim_id;
+    v_alanlar := array['durum', 'aciklama', 'olcum_degerleri', 'olcu1_degeri', 'olcu2_degeri'];
+  end if;
+  if coalesce(v_atanan, '') = '' or lower(v_atanan) = public.aves_oturum_emaili() then return new; end if;
+  foreach a in array v_alanlar loop
+    if to_jsonb(new) -> a is distinct from to_jsonb(old) -> a then
+      raise exception 'AVES_TAKIP_BASKASINDA: takip denetimi başka mühendise atandı' using errcode = '23514';
+    end if;
+  end loop;
+  return new;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['denetimler', 'saha_kontrol'] loop
+    execute format('drop trigger if exists trg_zz_aves_takip_yazan on public.%I', t);
+    execute format('create trigger trg_zz_aves_takip_yazan before update on public.%I for each row execute function public.aves_takip_yazan_siniri()', t);
+  end loop;
+end $$;
+
 -- Takip talebi ve onayı.
 create table if not exists public.takip_talepleri (
   id uuid primary key default gen_random_uuid(),
