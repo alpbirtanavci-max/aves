@@ -63,7 +63,8 @@ jobs:
 
   duman-testi-safari:
     name: Duman testi (Safari / WebKit motoru)
-    runs-on: ubuntu-latest
+    # playwright 1.49 WebKit, ubuntu-26.04 uzerine kurulamiyor.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
