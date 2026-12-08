@@ -42,19 +42,32 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+const GEZINME_SURE_SINIRI_MS = 3000;
+
+async function sayfayiGetir(request) {
+  const agdan = fetch(request).then(resp => {
+    if (resp.ok) {
+      const kopya = resp.clone();
+      caches.open(CACHE).then(c => c.put('./index.html', kopya));
+    }
+    return resp;
+  });
+  const yerel = await caches.match('./index.html');
+  if (!yerel) return agdan;
+  let sayac;
+  const sure = new Promise(resolve => { sayac = setTimeout(() => resolve(yerel), GEZINME_SURE_SINIRI_MS); });
+  return Promise.race([agdan.then(resp => (resp.status >= 500 ? yerel : resp), () => yerel), sure])
+    .finally(() => clearTimeout(sayac));
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   // API istekleri asla önbellekten dönmez — veri katmanı IndexedDB'de
   if (url.origin !== location.origin) return;
-  // Ana belge çevrimiçiyken daima ağdan doğrulanır. Böylece eski sürümün
-  // index.html'i cache içinde kalıp yeni yerel veritabanıyla karışmaz.
+  // Ana belge çevrimiçiyken ağdan doğrulanır. Zayıf sinyalde istek ne cevap ne hata
+  // döndürebildiği için süre sınırı vardır; dolunca cihazdaki kopya açılır.
   if (e.request.mode === 'navigate') {
-    e.respondWith(
-      fetch(e.request).then(resp => {
-        if (resp.ok) caches.open(CACHE).then(c => c.put('./index.html', resp.clone()));
-        return resp;
-      }).catch(() => caches.match('./index.html'))
-    );
+    e.respondWith(sayfayiGetir(e.request));
     return;
   }
   e.respondWith(
