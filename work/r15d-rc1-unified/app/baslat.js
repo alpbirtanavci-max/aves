@@ -127,6 +127,8 @@ window.addEventListener('pagehide', flushOnHide);
   document.getElementById('btnLogout').onclick = async () => {
     if (confirm('Çıkış yapılsın mı? (Cihazdaki veriler korunur)')) { await API.logout(); Profile.clear(); document.getElementById('cihazBandi')?.remove(); UI.showLogin(); }
   };
+  // Satır içi onclick CSP (script-src 'self') tarafından engellendiği için burada bağlanır.
+  document.getElementById('syncPill').onclick = () => Sync.manual();
   Sync.start();
   if (API.loggedIn) {
     await UI.afterLogin();
