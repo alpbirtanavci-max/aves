@@ -17,6 +17,8 @@ jobs:
           node-version: '24'
       - name: r15d-static-test (AGENTS.md bolum 5 - her zaman yesil)
         run: node work/r15d-rc1-unified/tests/r15d-static-test.mjs
+      - name: Native kurtarma günlüğü testi
+        run: node work/r15d-rc1-unified/tests/native-journal-test.mjs
 
   duman-testi:
     name: Duman testi (gercek tarayici, sahte Supabase)
