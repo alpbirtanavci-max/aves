@@ -84,8 +84,63 @@ const DB = (() => {
     return cikis;
   }
   const p = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  function writeWithOutbox(store, arr, outboxItem, historyItems = [], historyOutboxItem = null) {
+    return new Promise((res, rej) => {
+      const stores = historyItems.length ? [store, 'outbox', 'gecmis'] : [store, 'outbox'];
+      const t = db.transaction(stores, 'readwrite');
+      const localStore = t.objectStore(store);
+      const outbox = t.objectStore('outbox');
+      arr.forEach(o => localStore.put(o));
+      outbox.add(outboxItem);
+      if (historyItems.length) {
+        const history = t.objectStore('gecmis');
+        historyItems.forEach(item => history.put(item));
+        if (historyOutboxItem) outbox.add(historyOutboxItem);
+      }
+      t.oncomplete = () => res(outboxItem.operation_id);
+      t.onerror = () => rej(t.error || new Error('Yerel kayıt işlemi başarısız'));
+      t.onabort = () => rej(t.error || new Error('Yerel kayıt işlemi iptal edildi'));
+    });
+  }
+
+  async function recoverNativeJournal() {
+    const existing = await p(tx('outbox', 'readonly').getAll());
+    const ids = new Set(existing.map(item => item.operation_id).filter(Boolean));
+    for (const entry of await AVES_NATIVE_JOURNAL.list()) {
+      const { store, arr, outboxItem, historyItems = [], historyOutboxItem } = entry.payload;
+      const mainMissing = !entry.mainAck && !ids.has(outboxItem.operation_id);
+      const historyMissing = historyOutboxItem && !entry.historyAck && !ids.has(historyOutboxItem.operation_id);
+      if (!mainMissing && !historyMissing) continue;
+      await new Promise((resolve, reject) => {
+        const stores = [...new Set([store, 'outbox', ...(historyItems.length ? ['gecmis'] : [])])];
+        const t = db.transaction(stores, 'readwrite');
+        if (mainMissing) for (const row of arr) t.objectStore(store).put(row);
+        if (historyMissing && historyItems.length) for (const row of historyItems) t.objectStore('gecmis').put(row);
+        if (mainMissing) { const recovered = { ...outboxItem }; delete recovered.seq; t.objectStore('outbox').add(recovered); }
+        if (historyMissing) { const recovered = { ...historyOutboxItem }; delete recovered.seq; t.objectStore('outbox').add(recovered); }
+        t.oncomplete = resolve;
+        t.onerror = () => reject(t.error || new Error('Native kayıt kurtarılamadı'));
+        t.onabort = () => reject(t.error || new Error('Native kayıt kurtarılamadı'));
+      });
+      if (mainMissing) ids.add(outboxItem.operation_id);
+      if (historyMissing) ids.add(historyOutboxItem.operation_id);
+    }
+  }
+
   return {
-    open,
+    open: async () => {
+      await open();
+      if (await AVES_NATIVE_JOURNAL.open()) {
+        // Existing native installs may already have pending IndexedDB work.
+        const oldOutbox = await p(tx('outbox', 'readonly').getAll());
+        for (const item of oldOutbox) {
+          if (!item.operation_id || !['denetimler', 'saha_kontrol', 'denetim_degisim_gecmisi'].includes(item.table) || !Array.isArray(item.rows)) continue;
+          const store = item.table === 'saha_kontrol' ? 'saha' : item.table === 'denetim_degisim_gecmisi' ? 'gecmis' : 'denetimler';
+          await AVES_NATIVE_JOURNAL.record({ store, arr: item.rows, outboxItem: item, historyItems: [], historyOutboxItem: null });
+        }
+        await recoverNativeJournal();
+      }
+    },
     kvGet: (k) => p(tx('kv','readonly').get(k)),
     kvSet: (k, v) => p(tx('kv','readwrite').put(v, k)),
     kvDel: (k) => p(tx('kv','readwrite').delete(k)),
@@ -133,22 +188,10 @@ const DB = (() => {
       t.onerror = () => rej(t.error || new Error(`${store} bölüm yenileme işlemi başarısız`));
       t.onabort = () => rej(t.error || new Error(`${store} bölüm yenileme işlemi iptal edildi`));
     }),
-    putAllWithOutbox: (store, arr, outboxItem, historyItems = [], historyOutboxItem = null) => new Promise((res, rej) => {
-      const stores = historyItems.length ? [store, 'outbox', 'gecmis'] : [store, 'outbox'];
-      const t = db.transaction(stores, 'readwrite');
-      const localStore = t.objectStore(store);
-      const outbox = t.objectStore('outbox');
-      arr.forEach(o => localStore.put(o));
-      outbox.add(outboxItem);
-      if (historyItems.length) {
-        const history = t.objectStore('gecmis');
-        historyItems.forEach(item => history.put(item));
-        if (historyOutboxItem) outbox.add(historyOutboxItem);
-      }
-      t.oncomplete = () => res(outboxItem.operation_id);
-      t.onerror = () => rej(t.error || new Error('Yerel kayıt işlemi başarısız'));
-      t.onabort = () => rej(t.error || new Error('Yerel kayıt işlemi iptal edildi'));
-    }),
+    putAllWithOutbox: async (store, arr, outboxItem, historyItems = [], historyOutboxItem = null) => {
+      await AVES_NATIVE_JOURNAL.record({ store, arr, outboxItem, historyItems, historyOutboxItem });
+      return writeWithOutbox(store, arr, outboxItem, historyItems, historyOutboxItem);
+    },
     get: async (store, key) => { const r = await p(tx(store,'readonly').get(key)); return store === 'teknik_pdf' ? pdfAc(r) : r; },
     all: async (store) => { const r = await p(tx(store,'readonly').getAll()); return store === 'teknik_pdf' ? r.map(pdfAc) : r; },
     allByIndex: (store, idx, val) => p(tx(store,'readonly').index(idx).getAll(val)),
@@ -184,9 +227,9 @@ const DB = (() => {
     clear: (store) => p(tx(store,'readwrite').clear()),
     outboxAdd: (item) => p(tx('outbox','readwrite').add(item)),
     outboxGet: (seq) => p(tx('outbox','readonly').get(seq)),
-    outboxPut: (item) => p(tx('outbox','readwrite').put(item)),
+    outboxPut: async (item) => { await AVES_NATIVE_JOURNAL.updateOutbox(item); return p(tx('outbox','readwrite').put(item)); },
     outboxAll: () => p(tx('outbox','readonly').getAll()),
-    outboxDel: (seq) => p(tx('outbox','readwrite').delete(seq)),
+    outboxDel: async (seq) => { const item = await p(tx('outbox','readonly').get(seq)); if (item) await AVES_NATIVE_JOURNAL.acknowledge(item.operation_id); return p(tx('outbox','readwrite').delete(seq)); },
     outboxCount: () => p(tx('outbox','readonly').count()),
   };
 })();
