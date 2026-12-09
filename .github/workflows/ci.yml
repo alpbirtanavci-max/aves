@@ -18,6 +18,92 @@ jobs:
       - name: r15d-static-test (AGENTS.md bolum 5 - her zaman yesil)
         run: node work/r15d-rc1-unified/tests/r15d-static-test.mjs
 
+  duman-testi:
+    name: Duman testi (gercek tarayici, sahte Supabase)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: playwright-core kur (kayit/paket dosyasina yazilmaz)
+        run: npm i --no-save playwright-core@1.49.1
+      - name: B/E/H1 FR.65 saha akisi duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/fr65-duman-testi.mjs
+      - name: Teknik dosya PDF duman testi (sahte ozel depo)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/teknik-pdf-duman-testi.mjs
+      - name: Duman testi (reddedilen kayıt kuyruğu bloklamaz)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/senkron-reddedilen-duman-testi.mjs
+      - name: Duman testi (veri güvencesi - çubuk, doğrulama, tamamlama kapısı)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/veri-guvence-duman-testi.mjs
+      - name: Duman testi (demo denetim - yalniz cihazda, sunucuya gitmez)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/demo-duman-testi.mjs
+      - name: Erisim kurallari ve tek cihaz duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      - name: Yedek ve fotograf duman testi
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/yedek-foto-duman-testi.mjs
+      - name: Zayif sinyalde acilis (service worker)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/sw-test.mjs
+
+  duman-testi-safari:
+    name: Duman testi (Safari / WebKit motoru)
+    # playwright 1.49 WebKit, ubuntu-26.04 uzerine kurulamiyor.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: playwright-core kur (kayit/paket dosyasina yazilmaz)
+        run: npm i --no-save playwright-core@1.49.1
+      - name: WebKit tarayicisini kur
+        run: npx playwright-core install --with-deps webkit
+      - name: B/E/H1 FR.65 saha akisi duman testi (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/fr65-duman-testi.mjs
+      - name: Teknik dosya PDF duman testi (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/teknik-pdf-duman-testi.mjs
+      - name: Duman testi (reddedilen kayıt kuyruğu bloklamaz)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/senkron-reddedilen-duman-testi.mjs
+      - name: Duman testi (veri güvencesi - çubuk, doğrulama, tamamlama kapısı)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/veri-guvence-duman-testi.mjs
+      - name: Duman testi (demo denetim - yalniz cihazda, sunucuya gitmez)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/demo-duman-testi.mjs
+      - name: Erisim kurallari ve tek cihaz duman testi (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      # Yedek/fotograf testi burada yok: Playwright WebKit gecici profilde IndexedDB'ye Blob yazamiyor.
+      - name: Zayif sinyalde acilis (service worker) (WebKit)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/sw-test.mjs
+
   rls-test:
     name: RLS dort-persona senaryo testi
     runs-on: ubuntu-latest
@@ -59,3 +145,23 @@ jobs:
         run: $PSQL -f work/r15d-rc1-unified/database/85_r15d_rc3972_modul_b_optional_a3_only_g.sql
       - name: Migration 85 DB davranış senaryoları
         run: $PSQL -f work/r15d-rc1-unified/tests/database/85_module_rules.sql
+      - name: Migration 86 uygula (firma adresi)
+        run: $PSQL -f work/r15d-rc1-unified/database/86_r15d_rc3978_firma_adresi.sql
+      - name: Migration 86 adres ayrımı senaryosu
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/86_firma_adresi.sql
+      - name: Migration 87 uygula (cihaz senkron durumu)
+        run: $PSQL -f work/r15d-rc1-unified/database/87_r15d_rc3190_cihaz_senkron_durumu.sql
+      - name: Cihaz senkron durumu senaryoları (dört-persona + pasif + anon)
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/87_cihaz_senkron_durumu.sql
+      - name: Migration 88 uygula (teknik dosya PDF - tablo + storage.objects)
+        run: $PSQL -f work/r15d-rc1-unified/database/88_r15d_rc3192_teknik_dosya_pdf.sql
+      - name: Teknik PDF senaryoları (dört-persona + pasif + anon + storage)
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/88_teknik_pdf.sql
+      - name: Migration 89 uygula (erisim kurallari)
+        run: $PSQL -f work/r15d-rc1-unified/database/89_r15d_rc3220_erisim_kurallari.sql
+      - name: Erisim kurallari senaryolari (gorunurluk, 24 saat, takip onayi, silme)
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/89_erisim_kurallari.sql
+      - name: Migration 90 uygula (tek cihaz)
+        run: $PSQL -f work/r15d-rc1-unified/database/90_r15d_rc3220_tek_cihaz.sql
+      - name: Tek cihaz senaryolari
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/90_tek_cihaz.sql

@@ -4,13 +4,13 @@ name: Native iOS fizibilite denemesi
 # hesabı OLMADAN, yalnız simülatör hedefi için derler (simulator build kod
 # imzası istemez). Amaç: iOS tarafının da teknik olarak mümkün olduğunu
 # gerçek bir macOS + Xcode ortamında kanıtlamak. Yalnız
-# claude/native-feasibility-spike dalında ve elle tetiklemede çalışır.
+# hazırlık dalında ve elle tetiklemede çalışır.
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - claude/native-feasibility-spike
+      - codex/native-offline-20261209
 
 jobs:
   ios-simulator-build:
@@ -23,7 +23,7 @@ jobs:
           node-version: '20'
       - name: Bağımlılıkları kur
         working-directory: native
-        run: npm install
+        run: npm ci
       - name: Web kaynağının production ile eş olduğunu doğrula
         # Codex incelemesi (PR #27): native/ webDir'i doğrudan
         # work/r15d-rc1-unified/app'i gösterir ama bu dal production'dan
@@ -61,13 +61,24 @@ jobs:
       - name: Web varlıklarını native projeye senkronla
         working-directory: native
         run: npx cap sync ios
-      - name: Paketlenen app.js'in sürümünü ve hash'ini yazdır (denetim izi)
+      - name: Paketlenen sürümü ve dosya bütünlüğünü doğrula
         run: |
-          echo "APP_VERSION: $(grep -o "const APP_VERSION = '[^']*'" native/ios/App/App/public/app.js)"
-          echo "SHA-256: $(shasum -a 256 native/ios/App/App/public/app.js | cut -d' ' -f1)"
+          source=work/r15d-rc1-unified/app/config.js
+          packaged=native/ios/App/App/public/config.js
+          test -f native/ios/App/App/public/index.html
+          test -f "$packaged"
+          cmp "$source" "$packaged"
+          grep -E "^const APP_VERSION = 'R15D-rc[0-9.]+';" "$packaged"
+          echo "SHA-256: $(shasum -a 256 "$packaged" | cut -d' ' -f1)"
       - name: Simülatör için derle (imzasız)
         working-directory: native/ios/App
         run: |
           xcodebuild -workspace App.xcworkspace -scheme App \
             -sdk iphonesimulator -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_ALLOWED=NO -derivedDataPath build build
+      - name: Simülatör uygulamasını iş çıktısı olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aves-saha-ios-simulator
+          path: native/ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          retention-days: 14

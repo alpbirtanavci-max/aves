@@ -106,8 +106,55 @@ gerçek uygulamada (veya PostgREST üzerinden `app.js` gövdesini birebir taklit
 | 4.3 | B | tüm denetimleri `select` | görür (önceki gibi) |
 | 4.4 | A | kendi denetimini `delete` | RED (mühendis silemez) |
 
+## 4b. Migration 87 — `cihaz_senkron_durumu` (cihaz senkron durumu)
+
+Otomatik senaryo: `tests/database/87_cihaz_senkron_durumu.sql` (CI rls-test job'ı). Production öncesi aynı dosya Supabase branch'te de koşulmalı.
+
+| # | Aktör | İşlem | Beklenen |
+|---|---|---|---|
+| 4b.1 | A | kendi cihaz satırını `insert` (başkasının e-postasıyla) | satır A'nın e-postasıyla, sunucu saatiyle yazılır |
+| 4b.2 | A | aynı cihaz için upsert | tek satır güncellenir |
+| 4b.3 | A / C | `select` | yalnız kendi satırı |
+| 4b.4 | B (yönetici) / T (teknik müdür) | `select` | tüm satırlar |
+| 4b.5 | B | başkasının satırını `update` / herkes `delete` | etki yok / RED |
+| 4b.6 | D (pasif) / anon | `insert` / `select` | RED |
+| 4b.7 | A | 51 öğeli liste / negatif sayı | RED |
+
+## 4d. Migration 89 ve 90 — erişim kuralları ve tek cihaz
+
+Otomatik: `tests/database/89_erisim_kurallari.sql`, `tests/database/90_tek_cihaz.sql`, `tests/smoke/erisim-duman-testi.mjs`.
+
+Canlıya uygulamadan önce: yedek alın. Sıra: **önce uygulama (rc3.22.0) yayınlanır, herkes güncellenir, sonra 89 ve 90 uygulanır.**
+Eski sürüm cihaz bildirmediği için 90'dan sonra yazamaz (verisi cihazda kalır).
+
+Uygulandıktan sonra dört hesapla elle:
+- [ ] B (yönetim): A'nın bitmemiş denetimi kart olarak yok; "Devam eden denetimler" satırında var, açılamıyor, silinebiliyor.
+- [ ] A: tamamladığı denetimi 24 saat içinde yeniden açabiliyor; B tamamlananı görüyor.
+- [ ] A: "Takip İste" → B mühendis seçip onaylıyor → A oluşturuyor → C dolduruyor ve **tamamlayabiliyor**.
+- [ ] D: A'nın hiçbir kaydını, talebini ve fotoğrafını görmüyor.
+- [ ] A ikinci cihazdan giriş yapınca ilk cihazda uyarı çıkıyor, bekleyen cevaplar orada duruyor.
+- [ ] Gerçek telefonda zayıf sinyalde uygulama açılıyor.
+
+Geri alma: `aves89 …` politikaları ile `trg_zz_aves_*`, `trg_00_aves_*` tetikleyicileri drop edilir; veri silinmez.
+
 ## 5. PR'a eklenecek çıktı
 
 - Hangi Supabase branch'inde koşuldu, hangi migration'lar uygulanmıştı.
 - Her senaryo satırı için ✅ / ❌ ve ❌ olanların açıklaması.
 - `aves_oturum_emaili()` claim kaynağının doğrulandığına dair not.
+
+## 4c. Migration 88 — `denetim_teknik_pdf` + `denetim-teknik-dosyalari` kovası (teknik dosya PDF'i)
+
+Otomatik senaryo: `tests/database/88_teknik_pdf.sql` (CI `rls-test`; `storage.objects` için yerel bootstrap'ta sahte `storage.buckets/objects` var).
+
+| # | Persona | Eylem | Beklenen |
+|---|---------|-------|----------|
+| 4c.1 | A | kendi açık denetimine PDF satırı ekler (`uploaded_by` başkası) | kendi e-postasıyla eklenir; sahte `uploaded_by` reddedilir |
+| 4c.2 | B / C | PDF satırını okur | B (yönetim) ve C (atanmış) görür |
+| 4c.3 | D | ilgisiz denetime ekler / günceller / siler; okur | hepsi reddedilir, satır görünmez |
+| 4c.4 | A | tamamlanmış denetime PDF ekler / günceller / siler | reddedilir (kilitli) |
+| 4c.5 | anon | okur | yetki yok |
+| 4c.6 | A | `storage.objects`: uuid olmayan ad, iç içe yol, başka kova, tamamlanmış denetim, ilgisiz kullanıcı | hepsi reddedilir |
+| 4c.7 | A/B/C/D/pasif | nesne okuma ve silme | A, B, C görür; C siler; D ve pasif göremez/değiştiremez |
+| 4c.8 | — | kova ayarları | özel, 20 MB, yalnız `application/pdf` |
+

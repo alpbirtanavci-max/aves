@@ -1,0 +1,887 @@
+/* ============================================================
+   AVES Saha Denetim — senkronizasyon
+   Outbox gönderimi, çekme, Senkron Merkezi (Sync).
+   ============================================================ */
+'use strict';
+
+/* ================= Sync ================= */
+const Sync = (() => {
+  let running = false;
+  let pushRunning = false;
+  let pushTimer = null;
+
+  const KORUNAN_DURUMLAR = ['conflict', 'forbidden', 'rejected'];
+
+  async function retrySafeFr65Conflicts() {
+    if (typeof AVES_FR65_SAHA_TOOLS === 'undefined') return 0;
+    const items = (await DB.outboxAll())
+      .filter(item => item.sync_status === 'conflict' && item.last_error_code === 409 &&
+        item.table === 'denetimler' && item.conditional_update &&
+        item.conditional_update.fields?.includes('denetim_form_kayitlari') &&
+        item.rows?.[0]?.denetim_form_kayitlari?.saha_veri_akisi === 'fr65_saha_v1')
+      .sort((a, b) => a.seq - b.seq);
+    let recovered = 0;
+    for (const item of items) {
+      try {
+        const history = await DB.allByIndex('gecmis', 'byDenetim', item.inspection_id);
+        const linkedIds = new Set(item.history_event_ids || []);
+        let matchingHistory = history.filter(event => linkedIds.has(event.id));
+        if (!matchingHistory.length) matchingHistory = history.filter(event =>
+          event.created_at === item.created_at && event.islem_turu === 'denetim_guncelleme');
+        if (matchingHistory.length !== 1) continue;
+        const previousCapture = matchingHistory[0].onceki_deger?.denetim_form_kayitlari;
+        const remoteRows = await API.select('denetimler',
+          `select=id,updated_at,denetim_form_kayitlari,teknik_dosya_kayitlari&id=eq.${encodeURIComponent(item.inspection_id)}&limit=1`);
+        if (remoteRows.length !== 1 || !remoteRows[0].updated_at ||
+            !AVES_FR65_SAHA_TOOLS.sameCapture(previousCapture, remoteRows[0].denetim_form_kayitlari)) continue;
+
+        // The remote FR.65 snapshot still equals this operation's recorded base.
+        // Only the row version drifted, so merge this capture into the latest remote
+        // form objects and retain any unrelated form data before retrying.
+        const row = item.rows[0];
+        row.denetim_form_kayitlari = AVES_FR65_SAHA_TOOLS.mergeCapture(
+          remoteRows[0].denetim_form_kayitlari, row.denetim_form_kayitlari);
+        row.teknik_dosya_kayitlari = AVES_FR65_SAHA_TOOLS.mergeTechnicalRecord(
+          remoteRows[0].teknik_dosya_kayitlari, row.teknik_dosya_kayitlari, row.denetim_form_kayitlari);
+        item.conditional_update.expected_updated_at = remoteRows[0].updated_at;
+        item.sync_status = 'retry';
+        item.last_error_code = null;
+        item.last_error_message = null;
+        await DB.outboxPut(item);
+        recovered++;
+      } catch (error) {
+        // An unverifiable conflict remains protected; do not guess or overwrite.
+        console.warn('FR.65 çakışması güvenli biçimde yeniden eşleştirilemedi', error.message);
+      }
+    }
+    return recovered;
+  }
+
+  async function reconcileFr65ServerVersion(item, serverRow) {
+    const submitted = item.rows?.[0];
+    const clientVersion = submitted?.updated_at;
+    const serverVersion = serverRow?.updated_at;
+    if (!submitted?.denetim_form_kayitlari ||
+        submitted.denetim_form_kayitlari.saha_veri_akisi !== 'fr65_saha_v1' ||
+        !clientVersion || !serverVersion || clientVersion === serverVersion) return;
+
+    const allItems = await DB.outboxAll();
+    const rebased = AVES_FR65_SAHA_TOOLS.rebaseFollowingUpdates(allItems, item, serverVersion);
+    for (const following of rebased) await DB.outboxPut(following);
+
+    const hasLaterUpdate = allItems.some(next => next.seq > item.seq && next.inspection_id === item.inspection_id &&
+      next.table === 'denetimler' && next.conditional_update);
+    if (!hasLaterUpdate) {
+      const local = await DB.get('denetimler', submitted.id);
+      if (local && String(local.updated_at || '') === String(clientVersion)) {
+        local.updated_at = serverVersion;
+        await DB.put('denetimler', local);
+      }
+    }
+    if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('aves:fr65-server-version', {
+        detail: { inspectionId: item.inspection_id, clientVersion, serverVersion },
+      }));
+    }
+  }
+
+  async function korunanKalemler() {
+    return (await DB.outboxAll()).filter(it => KORUNAN_DURUMLAR.includes(it.sync_status));
+  }
+
+  async function updatePill() {
+    const pill = document.getElementById('syncPill');
+    const label = document.getElementById('syncLabel');
+    if (!pill || !label) return;
+    const outbox = await DB.outboxAll();
+    const n = outbox.length;
+    const warning = await DB.kvGet('sync_warning');
+    const pdfByDenetim = await bekleyenTeknikPdfOzeti();
+    const pdfToplam = [...pdfByDenetim.values()].reduce((sum, item) => sum + item.total, 0);
+    const pdfCakisma = [...pdfByDenetim.values()].reduce((sum, item) => sum + item.conflict, 0);
+    // KV yazılmadan uygulama kapanmış olabilir; gerçek outbox durumu esastır.
+    const korunan = outbox.filter(it => KORUNAN_DURUMLAR.includes(it.sync_status));
+    const uyariVar = !!warning || korunan.length > 0 || pdfCakisma > 0;
+    if (!navigator.onLine) {
+      pill.className = 'syncpill offline';
+      label.textContent = n + pdfToplam > 0 ? `Çevrimdışı · ${n + pdfToplam} bekliyor` : 'Çevrimdışı';
+    } else if (uyariVar) {
+      pill.className = 'syncpill error';
+      const cakisma = warning ? warning.kind === 'conflict' : (pdfCakisma > 0 || korunan.some(x => x.sync_status === 'conflict'));
+      const reddedildi = !cakisma && korunan.some(x => x.sync_status === 'rejected');
+      label.textContent = (cakisma ? 'Çakışma uyarısı' : reddedildi ? 'Reddedilen kayıt' : 'Yetki uyarısı') + ' · dokun';
+    } else if (n + pdfToplam > 0) {
+      pill.className = 'syncpill pending';
+      label.textContent = `${n + pdfToplam} bekliyor`;
+    } else {
+      pill.className = 'syncpill';
+      label.textContent = 'Senkron';
+    }
+    guvenceBariCiz().catch(() => {});
+  }
+
+  // ---- Veri güvencesi: ekranda hep görünen "verim sunucuda mı?" durumu + karşılaştırmalı doğrulama ----
+  function bekleyenMi(it) { return !it.sync_status || BEKLEYEN_DURUMLAR.includes(it.sync_status); }
+
+  async function guvenceGirdisi() {
+    const outbox = await DB.outboxAll();
+    const bekleyenler = outbox.filter(bekleyenMi);
+    const damgalar = bekleyenler.map(it => Number(it.ts) || Date.parse(it.created_at || '')).filter(Number.isFinite);
+    const pdf = [...(await bekleyenTeknikPdfOzeti()).values()].reduce((a, b) => a + b.total, 0);
+    const persist = await DB.kvGet('storage_persist');
+    const esik = await DB.kvGet('veri_guvence_esik_ms');
+    return {
+      bekleyen: bekleyenler.length,
+      korunan: outbox.filter(it => KORUNAN_DURUMLAR.includes(it.sync_status)).length,
+      bekleyenFoto: Number(await DB.kvGet('bekleyen_foto_sayi')) || 0,
+      bekleyenPdf: pdf,
+      enEskiMs: damgalar.length ? Date.now() - Math.min(...damgalar) : null,
+      cevrimici: navigator.onLine,
+      dogrulama: await DB.kvGet('dogrulama_son'),
+      kalicidepo: persist && persist.supported && persist.granted === false ? false : true,
+      esikMs: Number.isFinite(esik) ? esik : undefined,
+    };
+  }
+
+  async function guvenceBariCiz() {
+    const bar = document.getElementById('veriGuvenceBar');
+    if (!bar || !window.AVES_VERI_GUVENCE) return;
+    if (!API.loggedIn) { bar.hidden = true; return; }
+    const g = AVES_VERI_GUVENCE.durum(await guvenceGirdisi());
+    // Açık denetim demo ise bunu açıkça söyle: bu veri sunucuda OLMAYACAK (yanlış güven vermesin).
+    if (typeof UI !== 'undefined' && UI.currentDenetimId && await AVES_DEMO.mu(UI.currentDenetimId)) {
+      bar.hidden = false;
+      bar.dataset.seviye = 'demo';
+      bar.textContent = '';
+      const metin = document.createElement('span');
+      const baslik = document.createElement('b');
+      baslik.textContent = 'DEMO denetim · yalnızca bu cihazda';
+      const detay = document.createElement('small');
+      detay.textContent = 'Bu kayıt sunucuya gönderilmez; gerçek denetim değildir.';
+      metin.append(baslik, detay);
+      bar.append(metin);
+      return;
+    }
+    bar.hidden = false;
+    bar.dataset.seviye = g.seviye;
+    bar.textContent = '';
+    const metin = document.createElement('span');
+    const baslik = document.createElement('b');
+    baslik.textContent = g.baslik;
+    const detay = document.createElement('small');
+    detay.textContent = g.detay;
+    metin.append(baslik, detay);
+    bar.append(metin);
+    if (g.eylem) {
+      const dugme = document.createElement('button');
+      dugme.type = 'button';
+      dugme.className = 'guvence-eylem';
+      dugme.textContent = g.eylem === 'gonder' ? 'Şimdi gönder' : 'İncele';
+      dugme.onclick = async () => {
+        if (g.eylem !== 'gonder') { syncCenter(); return; }
+        if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince otomatik gönderilir'); return; }
+        dugme.disabled = true;
+        toast('Sunucuya gönderiliyor…');
+        const ok = await full();
+        toast(await sonucMesaji(ok));
+        await updatePill();
+      };
+      bar.append(dugme);
+    }
+  }
+
+  // Denetimin cihazdaki kopyası ile sunucudaki kopyasını karşılaştırır; sonuç "doğrulandı" kanıtıdır.
+  async function dogrula(denetimId) {
+    if (await AVES_DEMO.mu(denetimId)) return null; // demo kayıt sunucuda yoktur
+    if (!denetimId || !navigator.onLine || !API.loggedIn || !window.AVES_VERI_GUVENCE) return null;
+    const yerel = await DB.get('denetimler', denetimId);
+    if (!yerel) return null;
+    const enc = encodeURIComponent(denetimId);
+    const satir = (await API.select('denetimler', `select=id,denetim_durumu,denetim_form_kayitlari&id=eq.${enc}&limit=1`))[0] || null;
+    let sunucu = null;
+    if (satir) {
+      const maddeler = await API.select('saha_kontrol', `select=madde_id,durum&denetim_id=eq.${enc}`);
+      sunucu = { durum: satir.denetim_durumu, maddeler, formlar: (satir.denetim_form_kayitlari && satir.denetim_form_kayitlari.forms) || null };
+    }
+    const yerelMaddeler = (await DB.allByIndex('saha', 'byDenetim', denetimId)).map(r => ({ madde_id: r.madde_id, durum: r.durum }));
+    const sonuc = AVES_VERI_GUVENCE.karsilastir(
+      { durum: yerel.denetim_durumu, maddeler: yerelMaddeler, formlar: (yerel.denetim_form_kayitlari && yerel.denetim_form_kayitlari.forms) || null }, sunucu);
+    const kayit = { id: denetimId, at: new Date().toISOString(), ok: sonuc.ok, farklar: sonuc.farklar };
+    await DB.kvSet('dogrulama_son', kayit);
+    await guvenceBariCiz();
+    return kayit;
+  }
+
+  // Tamamlamadan önce: önce gönder, sonra sunucuyla karşılaştır. { devam, neden } döner (devam=false → kullanıcıya sorulur).
+  async function tamamlamaGuvencesi(denetimId) {
+    if (await AVES_DEMO.mu(denetimId)) return { devam: true, demo: true }; // demo: sunucu doğrulaması yok, yedek istenmez
+    if (navigator.onLine && API.loggedIn) { try { await full(); } catch { /* aşağıda durum yine ölçülür */ } }
+    const ozet = await denetimSyncOzeti(denetimId);
+    const foto = (await bekleyenFotoOzeti()).get(denetimId) || 0;
+    const pdf = (await bekleyenTeknikPdfOzeti()).get(denetimId);
+    if (ozet.items.length) return { devam: false, neden: `${ozet.items.length} işlem sunucuya gönderilemedi` };
+    if (foto) return { devam: false, neden: `${foto} fotoğraf sunucuya gönderilemedi` };
+    if (pdf && pdf.total) return { devam: false, neden: 'Teknik PDF sunucuya gönderilemedi' };
+    if (!navigator.onLine || !API.loggedIn) return { devam: false, neden: 'Çevrimdışısınız; veriler sunucuda doğrulanamadı' };
+    let dogrulama = null;
+    try { dogrulama = await dogrula(denetimId); }
+    catch (error) { return { devam: false, neden: `Sunucu doğrulaması yapılamadı (${error.message || 'bağlantı hatası'})` }; }
+    if (!dogrulama) return { devam: false, neden: 'Sunucu doğrulaması yapılamadı' };
+    if (!dogrulama.ok) return { devam: false, neden: `Sunucudaki kopya farklı: ${dogrulama.farklar.slice(0, 3).join(' · ')}` };
+    return { devam: true, dogrulama };
+  }
+
+  async function pendingRows(table) {
+    const items = await DB.outboxAll();
+    const map = new Map();
+    for (const item of items) {
+      if (item.table !== table || item.op === 'delete') continue;
+      for (const row of (item.rows || [])) if (row && row.id) map.set(row.id, row);
+    }
+    return map;
+  }
+
+  // PostgREST 400 + Postgres doğrulama hatası (23514 check, 23502 not-null, 22xxx veri biçimi) tekrar denemekle düzelmez.
+  // 23503 (yabancı anahtar) ve 23505 (benzersiz) sıra/çakışma kaynaklı olabileceğinden burada sayılmaz.
+  function kaliciDogrulamaReddi(error) {
+    if (!error || error.status !== 400) return false;
+    return /"code"\s*:\s*"(23514|23502|22\d{3})"/.test(String(error.message || ''));
+  }
+
+  // Fotoğraflar kuyruktan ayrı durur; denetim ekranı açılmasa da her eşitleme turunda gönderilir.
+  async function fotoGonder() {
+    if (typeof bekleyenFotograflariYukle !== 'function' || !navigator.onLine || !API.loggedIn) return;
+    try {
+      await bekleyenFotograflariYukle();
+      const kalan = [...(await bekleyenFotoOzeti()).values()].reduce((a, b) => a + b, 0);
+      await DB.kvSet('bekleyen_foto_sayi', kalan);
+    } catch (error) { console.warn('Fotoğraf aktarımı sürecek; cihazdaki dosya korundu', error); }
+  }
+
+  async function pushOutbox() {
+    // Başka bir gönderim sürüyorsa bunu "tamamlandı" sayma; aksi halde eşzamanlı
+    // full() çağrısı henüz gönderilmemiş yerel kayıtların üstüne PULL yapabilir.
+    if (pushRunning) return false;
+    if (!navigator.onLine || !API.loggedIn) return false;
+    pushRunning = true;
+    let allSent = true;
+    let gonderilen = 0;
+    const reddedilenDenetimler = new Set();
+    try {
+      await retrySafeFr65Conflicts();
+      const items = (await DB.outboxAll()).filter(item =>
+        !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
+      );
+      // Hesap başka cihazdaysa hiçbir şey gönderilmez; kuyruk olduğu gibi bekler.
+      if (items.length && typeof cihazKontrol === 'function' && await cihazKontrol()) return false;
+      for (const queued of items) {
+        // Önceki kalemin senkronu bu kalemi (ör. expected_updated_at) yeniden eşlemiş olabilir;
+        // başta okunan eski kopya DB'deki güncel kalemi ezmesin diye her turda yeniden okunur.
+        const item = await DB.outboxGet(queued.seq);
+        if (!item || (item.sync_status && !['pending', 'retry', 'sending'].includes(item.sync_status))) continue;
+        if (item.inspection_id && reddedilenDenetimler.has(item.inspection_id)) continue;
+        try {
+          item.sync_status = 'sending';
+          item.attempt_count = (item.attempt_count || 0) + 1;
+          item.last_attempt_at = new Date().toISOString();
+          await DB.outboxPut(item);
+          if (item.op === 'delete') {
+            await API.del(item.table, item.filter);
+            const m = (item.filter || '').match(/id=eq\.(.+)/);
+            if (m) {
+              const deleted = (await DB.kvGet('deleted_ids')) || [];
+              await DB.kvSet('deleted_ids', deleted.filter(x => x !== m[1]));
+            }
+          } else if (item.insert_only) {
+            const rows = item.rows || [];
+            if (item.table !== 'denetimler' || rows.length !== 1 || !rows[0].id ||
+                rows[0].denetim_form_kayitlari?.saha_veri_akisi !== 'fr65_saha_v1') {
+              const err = new Error('FR.65 yeni kayıt senkronu doğrulanamadı; cihazdaki veri korundu.');
+              err.status = 409;
+              throw err;
+            }
+            await API.insertIgnoreDuplicates(item.table, rows);
+            // Sunucu updated_at'i kendisi damgalar; sıradaki koşullu güncellemeler yanlış 409 almasın diye eşle.
+            try {
+              const created = await API.select('denetimler', `select=id,updated_at&id=eq.${encodeURIComponent(rows[0].id)}&limit=1`);
+              if (created.length === 1) await reconcileFr65ServerVersion(item, created[0]);
+            } catch (error) { console.warn('FR.65 yeni kayıt sürümü eşlenemedi', error.message); }
+          } else if (item.conditional_update) {
+            const rows = item.rows || [];
+            const condition = item.conditional_update;
+            const allowedFields = new Set([
+              'denetim_form_kayitlari', 'teknik_dosya_kayitlari', 'updated_at',
+              'beyan_yuku_kg', 'kapasite_kisi', 'beyan_hizi_ms', 'durak_sayisi', 'bina_asansor_sayisi',
+              'denetim_durumu', 'calisma_tamamlandi_at', 'duzeltme_oturumu_id',
+              'duzeltme_nedeni', 'duzeltme_baslatildi_at', 'duzeltme_baslatan_email', 'arsive_aktarildi_at', 'arsive_aktaran_email',
+              'asansor_seri_no', 'denetim_adresi', 'asansor_kimlik_no', 'dosya_no',
+              'duzeltme_baslatan_ad', 'butunluk_ozeti', 'butunluk_hash', 'butunluk_hesaplandi_at',
+              'son_degistiren_email', 'son_degistiren_ad', 'son_degistiren_rol', 'son_degistiren_at',
+            ]);
+            if (item.table !== 'denetimler' || rows.length !== 1 || !rows[0].id ||
+                !rows[0].denetim_form_kayitlari || rows[0].denetim_form_kayitlari.saha_veri_akisi !== 'fr65_saha_v1' ||
+                !Array.isArray(condition.fields) || !condition.fields.length ||
+                !condition.expected_updated_at || condition.fields.some(field =>
+                  !allowedFields.has(field) || !Object.prototype.hasOwnProperty.call(rows[0], field))) {
+              const err = new Error('FR.65 koşullu senkron kaydı doğrulanamadı; cihazdaki veri korundu.');
+              err.status = 409;
+              throw err;
+            }
+            const patch = {};
+            for (const field of condition.fields) patch[field] = rows[0][field];
+            for (const field of ['son_degistiren_email', 'son_degistiren_ad', 'son_degistiren_rol', 'son_degistiren_at']) {
+              patch[field] = rows[0][field] ?? null;
+            }
+            const serverRow = await API.conditionalUpdate(item.table, rows[0].id, condition.expected_updated_at, patch, condition.fields);
+            await reconcileFr65ServerVersion(item, serverRow);
+          } else {
+            await API.upsert(item.table, item.rows);
+          }
+          await DB.outboxDel(item.seq);
+          gonderilen++;
+        } catch (e) {
+          if (String(e && e.message).includes('AVES_ESKI_CIHAZ')) {
+            item.sync_status = 'pending';
+            await DB.outboxPut(item);
+            if (typeof cihazDurumunuYaz === 'function') await cihazDurumunuYaz(true);
+            allSent = false;
+            break;
+          }
+          if (kaliciDogrulamaReddi(e)) {
+            // Sunucu kaydı kalıcı olarak reddetti (ör. check/not-null kısıtı). Aynı denetimin kalan işlemleri
+            // onsuz anlamsızdır; hepsi cihazda korunur, diğer denetimlerin gönderimi sürer.
+            const reddedilenDenetim = item.inspection_id || null;
+            item.sync_status = 'rejected';
+            item.last_error_code = e.status;
+            item.last_error_message = e.message;
+            item.rejected_at = new Date().toISOString();
+            await DB.outboxPut(item);
+            if (reddedilenDenetim) {
+              reddedilenDenetimler.add(reddedilenDenetim);
+              for (const sonraki of await DB.outboxAll()) {
+                if (sonraki.seq === item.seq || sonraki.inspection_id !== reddedilenDenetim) continue;
+                if (sonraki.sync_status && !['pending', 'retry', 'sending'].includes(sonraki.sync_status)) continue;
+                sonraki.sync_status = 'rejected';
+                sonraki.last_error_code = e.status;
+                sonraki.last_error_message = 'Bağlı denetim kaydı sunucuda reddedildi; düzeltilince birlikte gönderilecek.';
+                sonraki.rejected_at = item.rejected_at;
+                await DB.outboxPut(sonraki);
+              }
+            }
+            const warning = {
+              kind: 'rejected',
+              message: 'Sunucu bir denetim kaydını reddetti; veri cihazda korunuyor. Senkron Merkezi’nden düzeltin.',
+              ts: Date.now(),
+            };
+            await DB.kvSet('sync_warning', warning);
+            console.warn('Sunucu kaydı reddetti, cihazda korundu:', item.table, e.message);
+            allSent = false;
+            continue;
+          }
+          if (e.status === 403) {
+            item.sync_status = 'forbidden';
+            item.last_error_code = 403;
+            item.last_error_message = e.message;
+            await DB.outboxPut(item);
+            const warning = {
+              kind: 'forbidden',
+              message: 'Yetki uyuşmazlığı olan yerel kayıt silinmedi; inceleme gerekiyor.',
+              ts: Date.now(),
+            };
+            await DB.kvSet('sync_warning', warning);
+            console.warn('Yetkisiz senkron işlemi cihazda korundu:', item.table);
+            toast(warning.message);
+            allSent = false;
+            break;
+          }
+          if (e.status === 409) {
+            item.sync_status = 'conflict';
+            item.last_error_code = 409;
+            item.last_error_message = e.message;
+            await DB.outboxPut(item);
+            const warning = {
+              kind: 'conflict',
+              message: 'Aynı kayıt başka bir cihazda değişmiş olabilir. Yerel cevap silinmedi; çakışma incelemesi gerekiyor.',
+              ts: Date.now(),
+            };
+            await DB.kvSet('sync_warning', warning);
+            console.warn('Senkron çakışması cihazda korundu:', item.table);
+            toast(warning.message);
+            allSent = false;
+            break;
+          }
+          item.sync_status = 'retry';
+          item.last_error_code = e.status || null;
+          item.last_error_message = e.message;
+          await DB.outboxPut(item);
+          allSent = false;
+          console.warn('Senkron duraksadı:', e.message);
+          break; // sıra korunur; sonraki denemede kaldığı yerden devam
+        }
+        await updatePill();
+      }
+      const remaining = await DB.outboxAll();
+      const warning = await DB.kvGet('sync_warning');
+      if (warning?.kind === 'conflict' && !remaining.some(item => item.sync_status === 'conflict')) {
+        await DB.kvDel('sync_warning');
+      } else if (warning?.kind === 'forbidden' && !remaining.some(item => item.sync_status === 'forbidden')) {
+        await DB.kvDel('sync_warning');
+      } else if (warning?.kind === 'rejected' && !remaining.some(item => item.sync_status === 'rejected')) {
+        await DB.kvDel('sync_warning');
+      }
+    } finally {
+      pushRunning = false;
+      // Yeni işlem gittiyse eski "doğrulandı" kaydı geçersizdir; sunucu kopyası yeniden karşılaştırılır.
+      if (gonderilen > 0) { try { await DB.kvDel('dogrulama_son'); } catch { /* en iyi çaba */ } }
+      await updatePill();
+      // Kuyruk boşaldıysa açık denetimin sunucu kopyası hemen karşılaştırılır ("doğrulandı" kanıtı kendiliğinden gelir).
+      if (gonderilen > 0 && UI.currentDenetimId) {
+        DB.outboxCount().then(kalan => (kalan === 0 ? dogrula(UI.currentDenetimId) : null))
+          .catch(error => console.warn('Sunucu doğrulaması yapılamadı', error.message));
+      }
+      durumBildir();
+      if (typeof UI !== 'undefined' && UI.refresh && UI.canRefreshSafely()) UI.refresh();
+    }
+    return allSent && (await DB.outboxCount()) === 0;
+  }
+
+  // Teknik PDF gönderimi: bağlı denetim sunucuya gittikten sonra (teknik-pdf.js kendisi de kontrol eder).
+  async function pdfGonder() {
+    if (!window.AVES_TEKNIK_PDF) return;
+    try { await window.AVES_TEKNIK_PDF.pushPending(); }
+    catch (error) { console.warn('Teknik PDF aktarımı sürecek; cihazdaki dosya korundu', error); }
+  }
+
+  // Sunucunun reddettiği denetimi (ör. Makine dairesi tipi eksik) kullanıcının seçtiği değerle düzeltir ve
+  // o denetimin korunan işlemlerini yeniden gönderime alır. Saha cevaplarına dokunulmaz.
+  async function reddedileniDuzelt(denetimId, makineDairesi) {
+    if (makineDairesi != null && !['MR', 'MRL'].includes(makineDairesi)) throw new Error('Makine dairesi tipi MR veya MRL olmalı');
+    if (makineDairesi != null) {
+      const local = await DB.get('denetimler', denetimId);
+      if (local) { local.makine_dairesi_tipi = makineDairesi; await DB.put('denetimler', local); }
+    }
+    let n = 0;
+    for (const item of await DB.outboxAll()) {
+      if (item.inspection_id !== denetimId || item.sync_status !== 'rejected') continue;
+      if (makineDairesi != null && item.table === 'denetimler') {
+        for (const row of (item.rows || [])) if (row && row.id === denetimId) row.makine_dairesi_tipi = makineDairesi;
+      }
+      item.sync_status = 'retry';
+      item.last_error_code = null;
+      item.last_error_message = null;
+      delete item.rejected_at;
+      await DB.outboxPut(item);
+      n++;
+    }
+    const kalan = (await DB.outboxAll()).some(item => item.sync_status === 'rejected');
+    if (!kalan && (await DB.kvGet('sync_warning'))?.kind === 'rejected') await DB.kvDel('sync_warning');
+    await updatePill();
+    return n;
+  }
+
+  function schedulePush(delay = 900) {
+    if (!navigator.onLine || !API.loggedIn) { updatePill(); return; }
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(async () => {
+      await pushOutbox();
+      await pdfGonder();
+      await fotoGonder();
+      if (typeof cihazPasifMi === 'function' && await cihazPasifMi()) return; // devralınana kadar yeniden denenmez
+      const retryableItems = (await DB.outboxAll()).filter(item =>
+        !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
+      );
+      if (retryableItems.length) {
+        const maxAttempt = Math.max(...retryableItems.map(item => item.attempt_count || 0));
+        const backoff = Math.min(60000, 1800 * (2 ** Math.min(maxAttempt, 5)));
+        schedulePush(backoff);
+      }
+    }, delay);
+  }
+
+  const KUTUPHANE_VER = 10; // R15D: 81-71/81-73 fiziksel bölüm güvenlik eşlemesi
+  const surumAnahtari = (rows) => (rows || [])
+    .slice()
+    .sort((a,b) => (a.bolum || '').localeCompare(b.bolum || ''))
+    .map(r => `${r.bolum}:${r.surum}`)
+    .join('|');
+
+  async function sunucuBolumSurumleri() {
+    const rows = await API.select(
+      'kutuphane_bolum_surumleri',
+      'select=bolum,surum,updated_at&order=bolum.asc&limit=100'
+    );
+    return { rows, key: surumAnahtari(rows) };
+  }
+
+  async function pullKutuphane(force = false) {
+    const have = await DB.kvGet('kutuphane_ok');
+    const ver = await DB.kvGet('kutuphane_ver');
+    const localServerKey = await DB.kvGet('kutuphane_sunucu_surumleri');
+    let server = null;
+    try {
+      server = await sunucuBolumSurumleri();
+    } catch (e) {
+      console.warn('Bölüm sürümü okunamadı; doğrudan kütüphane senkronu denenecek:', e.message);
+    }
+    const serverChanged = !!server && server.key !== localServerKey;
+    if (have && ver === KUTUPHANE_VER && !force && !serverChanged) return;
+    try {
+      const rows = await API.selectPaged('madde_kutuphanesi', 'select=*&aktif=eq.true&order=sira_no.asc,madde_id.asc');
+      const temiz = rows
+        .filter(r => r.madde_id !== 'MAD-1010')
+        .map(avesFizikselBolumUygula);
+      const ids = temiz.map(r => r.madde_id);
+      if (temiz.length < 900 || ids.some(id => !id) || new Set(ids).size !== ids.length) {
+        throw new Error(`Kütüphane bütünlük kontrolü başarısız (${temiz.length} kayıt)`);
+      }
+      const contentHash = await sha256Hex(JSON.stringify(temiz));
+      await DB.replaceAllWithMeta('kutuphane', temiz, {
+        kutuphane_ok: Date.now(),
+        kutuphane_ver: KUTUPHANE_VER,
+        kutuphane_manifest: {
+          count: temiz.length,
+          content_hash: contentHash,
+          verified_at: new Date().toISOString(),
+          server_revision_key: server ? server.key : null,
+        },
+        ...(server ? { kutuphane_sunucu_surumleri: server.key } : {}),
+      });
+    } catch (e) {
+      if (!have) throw e;
+      console.warn('Kütüphane yenilenemedi; cihazdaki son başarılı kopya kullanılıyor:', e.message);
+    }
+  }
+
+  async function pullDenetimler() {
+    const rows = await API.selectPaged('denetimler', 'select=*&order=created_at.desc');
+    const deleted = (await DB.kvGet('deleted_ids')) || [];
+    const localRows = await DB.all('denetimler');
+    const pending = await pendingRows('denetimler');
+    const merged = new Map(rows.filter(r => !deleted.includes(r.id)).map(r => [r.id, r]));
+    // Sunucunun eksik/boş yanıtı açık bir silme bildirimi değildir. Yerel kayıtlar,
+    // bu cihazın doğrulanmış silme listesinde olmadıkça korunur.
+    for (const row of localRows) {
+      if (!deleted.includes(row.id) && !merged.has(row.id)) merged.set(row.id, row);
+    }
+    for (const [id,row] of pending) merged.set(id,row);
+    await DB.replaceAll('denetimler', [...merged.values()]);
+  }
+
+  async function pullSaha(denetimId) {
+    if (await AVES_DEMO.mu(denetimId)) return; // demo kayıt sunucuda yoktur; yerel kopya korunur
+    const rows = await API.selectPaged('saha_kontrol', `select=*&denetim_id=eq.${denetimId}&order=sira_no.asc,madde_id.asc`);
+    const localRows = await DB.allByIndex('saha', 'byDenetim', denetimId);
+    const pending = await pendingRows('saha_kontrol');
+    // Checklist satırı ürün kararı gereği silinmez. Sunucudan eksik sayfa gelmesi,
+    // cihazdaki sağlam snapshot'ın silinmesine yol açamaz.
+    const merged = new Map(localRows.map(r => [r.id, r]));
+    for (const row of rows) merged.set(row.id, row);
+    for (const [id,row] of pending) if (row.denetim_id === denetimId) merged.set(id,row);
+    await DB.replaceByIndex('saha', 'byDenetim', denetimId, [...merged.values()]);
+  }
+
+  async function pullGecmis(denetimId) {
+    if (await AVES_DEMO.mu(denetimId)) return;
+    const rows = await API.selectPaged(
+      'denetim_degisim_gecmisi',
+      `select=*&denetim_id=eq.${denetimId}&order=created_at.desc`
+    );
+    const localRows = await DB.allByIndex('gecmis', 'byDenetim', denetimId);
+    const pending = await pendingRows('denetim_degisim_gecmisi');
+    const merged = new Map(localRows.map(row => [row.id, row]));
+    for (const row of rows) merged.set(row.id, row);
+    for (const [id,row] of pending) if (row.denetim_id === denetimId) merged.set(id,row);
+    await DB.replaceByIndex('gecmis', 'byDenetim', denetimId, [...merged.values()]);
+  }
+
+  async function full() {
+    if (running || !navigator.onLine || !API.loggedIn) { await updatePill(); return false; }
+    running = true;
+    let completed = false;
+    try {
+      const sent = await pushOutbox();
+      // PDF, bağlı denetim sunucuya gittikten SONRA gönderilir (depo/tablo kuralı denetimin var olmasını ister).
+      if (window.AVES_TEKNIK_PDF) {
+        try { await window.AVES_TEKNIK_PDF.pushPending(); }
+        catch (error) { console.warn('Teknik PDF aktarımı sürecek; cihazdaki dosya korundu', error); }
+      }
+      await fotoGonder();
+      if (!sent) return false; // yerel değişiklik sunucuya gitmediyse PULL ile üzerine yazma
+      await pullKutuphane();
+      await pullDenetimler();
+      if (typeof erisimBilgisiniYenile === 'function') await erisimBilgisiniYenile();
+      if (UI.currentDenetimId) {
+        await pullSaha(UI.currentDenetimId);
+        await pullGecmis(UI.currentDenetimId);
+      }
+      completed = true;
+      // Açık denetim varsa sunucu kopyası yerelle karşılaştırılır (en iyi çaba; "doğrulandı" kanıtı).
+      if (UI.currentDenetimId && (await DB.outboxCount()) === 0) await dogrula(UI.currentDenetimId).catch(error => console.warn('Sunucu doğrulaması yapılamadı', error.message));
+    } catch (e) {
+      console.warn('Senkron hatası:', e.message);
+    } finally {
+      running = false;
+      await updatePill();
+      if (UI.refresh && UI.canRefreshSafely()) UI.refresh();
+    }
+    return completed;
+  }
+
+  const escSync = (s) => (s ?? '').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  const BEKLEYEN_DURUMLAR = ['pending', 'retry', 'sending'];
+  // Bir denetimin outbox özeti — 4 yerde kopyalanmış filtre bloğunun tek kaynağı.
+  function outboxOzeti(items) {
+    const cakisma = items.filter(it => it.sync_status === 'conflict').length;
+    const yetki = items.filter(it => it.sync_status === 'forbidden').length;
+    const reddedilen = items.filter(it => it.sync_status === 'rejected').length;
+    const korunan = cakisma + yetki + reddedilen;
+    const bekleyen = items.length - korunan;
+    const sonHata = items.map(it => it.last_error_message).filter(Boolean).slice(-1)[0] || '';
+    return { toplam: items.length, cakisma, yetki, reddedilen, korunan, bekleyen, sonHata };
+  }
+  async function denetimSyncOzeti(denetimId) {
+    const items = (await DB.outboxAll()).filter(it => it.inspection_id === denetimId);
+    return { items, ...outboxOzeti(items) };
+  }
+
+  // Senkron Merkezi — tüm denetimlerin bekleyen/hata/çakışma durumu tek panelde,
+  // güvenli yeniden deneme ile. Kalıcı `sync_warning` kilidini de buradan kırılır.
+  //
+  // KRİTİK: yalnız 403 (yetki) kalemleri kullanıcı isteğiyle yeniden gönderilir.
+  // 409 (çakışma) kalemleri körlemesine gönderilmez — sunucudaki değişikliği
+  // ezebilir; karşılaştırma akışı (yol haritası 4d) gelene kadar korunur.
+  // Cihazda gönderilmeyi bekleyen fotoğraflar (fotograflar store, blob'lu).
+  async function bekleyenFotoOzeti() {
+    const map = new Map();
+    for (const f of await DB.all('fotograflar')) {
+      if (f.sync_status !== 'pending' || !f.blob || await AVES_DEMO.mu(f.denetim_id)) continue;
+      map.set(f.denetim_id, (map.get(f.denetim_id) || 0) + 1);
+    }
+    return map;
+  }
+
+  async function bekleyenTeknikPdfOzeti() {
+    const map = new Map();
+    if (!window.AVES_TEKNIK_PDF) return map;
+    for (const item of await DB.all('teknik_pdf')) {
+      if (!['pending', 'metadata_pending', 'delete_pending', 'conflict'].includes(item.sync_status)) continue;
+      if (item.sync_status === 'pending' && !item.blob) continue;
+      if (await AVES_DEMO.mu(item.denetim_id)) continue;
+      const summary = map.get(item.denetim_id) || { total: 0, conflict: 0 };
+      summary.total++;
+      if (item.sync_status === 'conflict') summary.conflict++;
+      map.set(item.denetim_id, summary);
+    }
+    return map;
+  }
+
+  // Eşitleme sonrası kullanıcıya söylenen sonuç: yalnız tamamlandığında “tamamlandı” denir; kalan kuyruk, fotoğraf ve PDF sayılır.
+  async function sonucMesaji(ok) {
+    const korunan = await korunanKalemler();
+    if (korunan.length) return `${korunan.length} işlem hâlâ inceleme gerektiriyor`;
+    const kalanIslem = await DB.outboxCount();
+    const kalanFoto = [...(await bekleyenFotoOzeti()).values()].reduce((a, b) => a + b, 0);
+    const kalanPdf = [...(await bekleyenTeknikPdfOzeti()).values()].reduce((a, b) => a + b.total, 0);
+    const parcalar = [kalanIslem && `${kalanIslem} işlem`, kalanFoto && `${kalanFoto} fotoğraf`, kalanPdf && `${kalanPdf} teknik PDF`].filter(Boolean);
+    if (parcalar.length) return `${parcalar.join(' · ')} gönderilemedi; cihazda korunuyor, yeniden denenecek`;
+    return ok ? 'Senkron tamamlandı' : 'Bazı kayıtlar cihazda korunuyor; yeniden denenecek';
+  }
+
+  // Sunucunun JSON hata gövdesinden okunur sebep (ör. kısıt adı); bulunamazsa ham metin.
+  function redSebebi(items) {
+    const metin = (items.find(it => it.last_error_message && !/^Bağlı denetim/.test(it.last_error_message)) || {}).last_error_message || '';
+    const m = metin.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    return (m ? m[1].replace(/\\"/g, '"') : metin).replace(/^AVES_\w+:\s*/, '').slice(0, 200);
+  }
+
+  async function syncCenter() {
+    const items = await DB.outboxAll();
+    const warning = await DB.kvGet('sync_warning');
+    const fotoByDenetim = await bekleyenFotoOzeti();
+    const pdfByDenetim = await bekleyenTeknikPdfOzeti();
+    const fotoToplam = [...fotoByDenetim.values()].reduce((a, b) => a + b, 0);
+    const pdfToplam = [...pdfByDenetim.values()].reduce((a, b) => a + b.total, 0);
+    if (!items.length && !fotoToplam && !pdfToplam && !warning) { toast('Bekleyen senkron işlemi yok'); return; }
+    if (!items.length && !fotoToplam && !pdfToplam && warning) {
+      await DB.kvDel('sync_warning');
+      await updatePill();
+      toast('Senkron uyarısı temizlendi');
+      return;
+    }
+
+    const denetimler = await DB.all('denetimler');
+    const adOf = (id) => {
+      const d = denetimler.find(x => x.id === id);
+      return d ? `${d.musteri_unvani || 'Firma bilgisi yok'} · ${d.asansor_seri_no || '-'}` : 'Bilinmeyen denetim';
+    };
+    const grup = new Map();
+    for (const it of items) {
+      const key = it.inspection_id || 'yok';
+      if (!grup.has(key)) grup.set(key, []);
+      grup.get(key).push(it);
+    }
+    const tumIdler = new Set([...grup.keys(), ...fotoByDenetim.keys(), ...pdfByDenetim.keys()]);
+    const satirlar = [...tumIdler]
+      .map(id => [id, outboxOzeti(grup.get(id) || []), fotoByDenetim.get(id) || 0, pdfByDenetim.get(id) || { total: 0, conflict: 0 }])
+      .sort((a, b) => (b[1].korunan + b[3].conflict - a[1].korunan - a[3].conflict) || ((b[1].toplam + b[2] + b[3].total) - (a[1].toplam + a[2] + a[3].total)))
+      .map(([id, o, foto, pdf]) => {
+        const parts = [];
+        if (o.bekleyen) parts.push(`${o.bekleyen} işlem`);
+        if (foto) parts.push(`${foto} fotoğraf`);
+        if (pdf.total) parts.push(`${pdf.total} teknik PDF${pdf.conflict ? ` · ${pdf.conflict} çakışma` : ''}`);
+        if (o.yetki) parts.push(`${o.yetki} yetki incelemesi`);
+        if (o.cakisma) parts.push(`${o.cakisma} çakışma`);
+        if (o.reddedilen) parts.push(`${o.reddedilen} işlem sunucuda reddedildi`);
+        return `<div class="sync-review-row ${o.cakisma || o.reddedilen || pdf.conflict ? 'is-conflict' : ''}"><b>${escSync(adOf(id))}</b>` +
+          `<small>${parts.join(' · ') || 'sunucu aktarımı bekliyor'}${o.sonHata ? ` · ${escSync(o.sonHata).slice(0, 140)}` : ''}</small></div>`;
+      }).join('');
+
+    const reddedilenKalemler = items.filter(it => it.sync_status === 'rejected');
+    const reddedilenIdler = [...new Set(reddedilenKalemler.map(it => it.inspection_id).filter(Boolean))];
+    const mdHatali = id => reddedilenKalemler.some(it => it.inspection_id === id && /makine_dairesi/.test(it.last_error_message || ''));
+    const reddedilenHtml = reddedilenIdler.length ? `<div class="sync-review-list">${reddedilenIdler.map(id => {
+      const d = denetimler.find(x => x.id === id);
+      const md = mdHatali(id);
+      return `<div class="sync-review-row is-conflict" data-sync-rej="${escSync(id)}"><b>${escSync(adOf(id))}</b>` +
+        `<small>Sunucu bu kaydı reddetti: ${md ? `Makine dairesi tipi (MR/MRL) ${d && d.makine_dairesi_tipi ? 'geçersiz' : 'eksik'}` : escSync(redSebebi(reddedilenKalemler.filter(it => it.inspection_id === id)) || 'kayıt doğrulaması başarısız')}. Veri cihazda korunuyor.${md ? '' : ' “Yeniden dene” yalnız sunucu kuralı değiştiyse işe yarar; sebebi iletip tanılama bilgisini paylaşın.'}</small>` +
+        `${md ? '<select data-sync-md aria-label="Makine dairesi tipi"><option value="">Makine dairesi seçin…</option><option value="MR">MR</option><option value="MRL">MRL</option></select> ' : ''}` +
+        `<button class="btn btn-ghost" data-sync-duzelt="${escSync(id)}">${md ? 'Düzelt ve gönder' : 'Yeniden dene'}</button></div>`;
+    }).join('')}</div>` : '';
+    const yetkiKalemleri = items.filter(it => it.sync_status === 'forbidden');
+    const cakismaVar = items.some(it => it.sync_status === 'conflict');
+
+    const ov = document.createElement('div');
+    ov.className = 'overlay';
+    ov.innerHTML = `<div class="modal">
+      <button class="close" aria-label="Kapat">×</button>
+      <h3>Senkron Merkezi</h3>
+      <div class="photo-help">${warning ? escSync(warning.message) + ' ' : ''}Hiçbir saha cevabı silinmedi; cihazda korunuyor. Bağlantı geldikçe bekleyen işlemler, fotoğraflar ve teknik PDF dosyaları otomatik gönderilir.</div>
+      <div class="sync-review-list">${satirlar}</div>
+      ${reddedilenHtml}
+      <div class="print-actions">
+        <button class="btn btn-primary" id="syncCenterNow">Şimdi senkronize et</button>
+        ${yetkiKalemleri.length ? '<button class="btn btn-ghost" id="syncRetryForbidden">Yetki kayıtlarını yeniden dene</button>' : ''}
+        <button class="btn btn-ghost" id="syncTanilama">Tanılama bilgisini paylaş</button>
+        <button class="btn btn-ghost" id="syncReviewClose">Kapat</button>
+      </div>
+      ${cakismaVar ? '<p class="photo-help" style="margin-top:10px">Çakışma kayıtları otomatik gönderilmez; başka cihazdaki değişikliği ezmemek için korunur. Karşılaştırma akışı ayrı geliştirmede eklenecek.</p>' : ''}
+    </div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.querySelector('.close').onclick = close;
+    ov.querySelector('#syncReviewClose').onclick = close;
+    ov.querySelector('#syncTanilama').onclick = () => { if (typeof UI !== 'undefined' && UI.tanilamaPaylas) UI.tanilamaPaylas(); };
+    ov.onclick = e => { if (e.target === ov) close(); };
+
+    ov.querySelector('#syncCenterNow').onclick = async () => {
+      if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince otomatik gönderilir'); return; }
+      close();
+      toast('Senkronize ediliyor…');
+      const ok = await full();
+      if (typeof UI !== 'undefined' && UI.bekleyenFotograflariYukle) {
+        try { await UI.bekleyenFotograflariYukle(); } catch (e) { console.warn('Fotoğraf gönderimi sürdü', e); }
+      }
+      toast(await sonucMesaji(ok));
+      await updatePill();
+    };
+
+    ov.querySelectorAll('[data-sync-duzelt]').forEach(btn => { btn.onclick = async () => {
+      if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince yeniden deneyin'); return; }
+      const id = btn.dataset.syncDuzelt;
+      const secim = btn.closest('[data-sync-rej]').querySelector('[data-sync-md]');
+      if (secim && !['MR', 'MRL'].includes(secim.value)) { toast('Makine dairesi tipini (MR/MRL) seçin'); return; }
+      btn.disabled = true;
+      try { await reddedileniDuzelt(id, secim ? secim.value : null); }
+      catch (error) { toast(error.message); btn.disabled = false; return; }
+      close();
+      toast('Senkronize ediliyor…');
+      const ok = await full();
+      toast(await sonucMesaji(ok));
+      await updatePill();
+    }; });
+
+    const btnRetry = ov.querySelector('#syncRetryForbidden');
+    if (btnRetry) btnRetry.onclick = async () => {
+      if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince yeniden deneyin'); return; }
+      btnRetry.disabled = true; btnRetry.textContent = 'Deneniyor…';
+      for (const it of yetkiKalemleri) {
+        it.sync_status = 'retry';
+        it.last_error_code = null;
+        it.last_error_message = null;
+        await DB.outboxPut(it);
+      }
+      const kalanCakisma = (await DB.outboxAll()).filter(x => x.sync_status === 'conflict');
+      if (kalanCakisma.length) {
+        await DB.kvSet('sync_warning', {
+          kind: 'conflict',
+          message: 'Bir veya daha fazla kayıt başka bir cihazda değişmiş olabilir. Yerel cevap silinmedi; çakışma incelemesi gerekiyor.',
+          ts: Date.now(),
+        });
+      } else {
+        await DB.kvDel('sync_warning');
+      }
+      close();
+      toast('Senkronize ediliyor…');
+      const ok = await full();
+      toast(await sonucMesaji(ok));
+      await updatePill();
+    };
+  }
+
+  // Geriye uyumluluk: dış çağrılar ve pill "uyarı" yolu Senkron Merkezi'ne yönlendirilir.
+  async function reviewWarning() { await syncCenter(); }
+
+  async function manual() {
+    const warning = await DB.kvGet('sync_warning');
+    const outboxVar = (await DB.outboxCount()) > 0;
+    // Fotoğraf taraması blob'ları yüklediği için ağırdır; yalnız hızlı-senkron
+    // yolundan önce (uyarı/outbox yokken) bir kez bakılır.
+    const fotoVar = !warning && !outboxVar && (await bekleyenFotoOzeti()).size > 0;
+    const pdfVar = !warning && !outboxVar && !fotoVar && (await bekleyenTeknikPdfOzeti()).size > 0;
+    if (warning || outboxVar || fotoVar || pdfVar) { await syncCenter(); return; }
+    if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince otomatik senkron olur'); return; }
+    toast('Senkronize ediliyor…');
+    const completed = await full();
+    toast(await sonucMesaji(completed));
+  }
+
+  // Cihaz senkron durumu sunucuya (en iyi çaba) bildirilir: yönetici hangi cihazın neyi gönderemediğini görür.
+  // Saha cevabı veya firma bilgisi gönderilmez. Tablo yoksa/izin yoksa bu oturumda sessizce kapanır.
+  let durumBildirimiKapali = false;
+  let sonDurumBildirimi = { imza: null, at: 0 };
+  async function durumBildir({ zorla = false } = {}) {
+    if (durumBildirimiKapali || !navigator.onLine || !API.loggedIn || !Profile.email) return;
+    try {
+      const outbox = await DB.outboxAll();
+      let { satir, imza } = AVES_CIHAZ_DURUMU.olustur({
+        cihazId: await getDeviceId(), surum: APP_VERSION, cevrimici: navigator.onLine, outbox, bekleyenFotograf: 0,
+      });
+      const taze = Date.now() - sonDurumBildirimi.at < 15 * 60 * 1000;
+      if (!zorla && imza === sonDurumBildirimi.imza && taze) return;
+      // Fotoğraf sayısı blob'lu kayıtları taradığı için yalnız gerçekten bildirirken hesaplanır.
+      const demoIdleri = new Set(await AVES_DEMO.idler());
+      satir.bekleyen_fotograf = (await DB.all('fotograflar')).filter(f => f.sync_status === 'pending' && f.blob && !demoIdleri.has(f.denetim_id)).length;
+      try { await DB.kvSet('bekleyen_foto_sayi', satir.bekleyen_fotograf); } catch { /* en iyi çaba */ }
+      imza = AVES_CIHAZ_DURUMU.olustur({ cihazId: satir.cihaz_id, surum: APP_VERSION, cevrimici: true, outbox, bekleyenFotograf: satir.bekleyen_fotograf }).imza;
+      await API.upsert('cihaz_senkron_durumu', [satir]);
+      sonDurumBildirimi = { imza, at: Date.now() };
+    } catch (error) {
+      if ([400, 401, 403, 404].includes(error && error.status)) durumBildirimiKapali = true;
+    }
+  }
+
+  function start() {
+    window.addEventListener('online', full);
+    window.addEventListener('offline', updatePill);
+    setInterval(() => { pushOutbox().then(pdfGonder).then(fotoGonder).catch(() => {}); }, 20000);
+    setInterval(() => { durumBildir(); }, 60000);
+    setInterval(() => { if (typeof cihazKontrol === 'function') cihazKontrol().catch(() => {}); }, 60000);
+    setInterval(() => { updatePill(); }, 30000); // bekleme süresi (ör. "12 dk") ekranda kendiliğinden güncellensin
+    window.addEventListener('online', () => { durumBildir({ zorla: true }); });
+    updatePill();
+  }
+
+  return { full, manual, reviewWarning, syncCenter, denetimSyncOzeti, start, updatePill, pullSaha, pullGecmis, pullKutuphane, pushOutbox, schedulePush, sunucuBolumSurumleri, durumBildir, reddedileniDuzelt, sonucMesaji, guvenceBariCiz, dogrula, tamamlamaGuvencesi };
+})();
+

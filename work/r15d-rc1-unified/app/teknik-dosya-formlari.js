@@ -1,106 +1,174 @@
-// ÜB.FR.65 / ÜB.RP.14 kontrollü dokümanlarından türetilen saha kayıt şeması.
-// Bu şema saha notlarını yapılandırır; uygunluk veya belgelendirme kararı üretmez.
+// FR.65 referanslı saha veri toplama alanları ve eski RP.14 kayıt şeması.
+// Yeni B/E/H1 akışı yalnız sahada görülen/ölçülen veriyi kaydeder; dosya karşılaştırması,
+// uygunluk veya belgelendirme kararı üretmez.
 (function (root) {
   'use strict';
 
   const FR65 = {
     code: 'ÜB.FR.65',
     revision: '00',
-    title: 'Teknik Dosya–Saha Eşleşme Formu',
+    title: 'FR.65 Saha Veri Toplama',
     sections: [
       {
-        key: 'kimlik', title: 'Asansör, proje ve genel beyan bilgileri', fields: [
-          ['asansor_tipi', 'Asansör tipi / elektrikli–hidrolik'],
-          ['dosya_no', 'Dosya / rapor numarası'],
-          ['montaj_adresi', 'Montaj adresi'],
-          ['asansor_sinifi', 'Asansör sınıfı'],
-          ['montaj_yili', 'Montaj yılı'],
-          ['ana_tip', 'Ana tip'],
-          ['tip_varyant_kodu', 'Tip / varyant kodu'],
-          ['beyan_yuku', 'Beyan edilen yük (kg)'],
-          ['kapasite', 'Beyan edilen kişi kapasitesi'],
-          ['beyan_hizi', 'Beyan edilen hız (m/s)'],
-          ['durak_kat_sayisi', 'Durak / kat sayısı'],
-          ['seyir_mesafesi', 'Seyir mesafesi'],
-          ['kuyu_yuksekligi', 'Kuyu yüksekliği'],
+        key: 'genel', tab: 'Genel', group: 'genel', title: 'Asansör genel bilgileri', fields: [
+          ['tahrik_tipi', 'Tahrik tipi', 'readonly'],
+          ['yuk', 'Sahada görülen anma yükü (kg)', 'number'],
+          ['kapasite', 'Sahada görülen kişi kapasitesi', 'number'],
+          ['hiz', 'Sahada görülen hız (m/s)', 'number'],
+          ['durak_sayisi', 'Durak sayısı', 'number'],
+          ['kat_sayisi', 'Kat sayısı', 'number'],
+          ['bina_asansor_sayisi', 'Binadaki toplam asansör sayısı', 'number'],
+          ['seyir_mesafesi_cm', 'Seyir mesafesi (cm)', 'number'],
+          ['kuyu_yuksekligi_cm', 'Kuyu yüksekliği (cm)', 'number'],
+          ['makine_dairesi', 'Makine dairesi (MR / MRL)', 'readonly'],
+          ['kabin_giris_sayisi', 'Kabin giriş sayısı', 'number'],
         ],
       },
       {
-        key: 'guvenlik_bilesenleri', title: 'Güvenlik bileşenleri ve ekipman kimliği', fields: [
-          ['kat_kapisi_kilitleri', 'Kat kapısı kilitleri (üretici, tip, seri, CE/ON bilgisi)'],
-          ['parasut_freni', 'Paraşüt fren / güvenlik tertibatı (üretici, tip, seri, CE/ON bilgisi)'],
-          ['kabin_tamponu', 'Kabin tamponu (üretici, tip, seri, CE/ON bilgisi)'],
-          ['karsi_agirlik_tamponu', 'Karşı ağırlık tamponu (üretici, tip, seri, CE/ON bilgisi)'],
-          ['regulator', 'Hız regülatörü (üretici, tip, seri, CE/ON bilgisi)'],
-          ['ucm', 'İstenmeyen kabin hareketi tertibatı / UCM (algılama, kontrol, makine freni)'],
+        key: 'seri_numaralari', tab: 'Seri no', group: 'seri', title: 'Bileşen seri numaraları', kind: 'serial', fields: [
+          ['kat_kapisi_kilitleri', 'Kat kapısı kilidi'],
+          ['parasut_freni', 'Paraşüt fren / güvenlik tertibatı'],
+          ['kabin_tamponu', 'Kabin tamponu'],
+          ['kabin_ek_tampon', 'Kabin ek / ikinci veya hareketli tampon (varsa)', 'optional_serial'],
+          ['karsi_agirlik_tamponu', 'Karşı ağırlık tamponu'],
+          ['karsi_agirlik_ek_tampon', 'Karşı ağırlık ek / ikinci veya hareketli tampon (varsa)', 'optional_serial'],
+          ['regulator', 'Hız regülatörü'],
+          ['ucm', 'UCM tertibatı'],
           ['yukari_hiz_koruma', 'Yukarı yönde aşırı hız koruma tertibatı'],
-          ['hareketli_tampon', 'Varsa hareketli tampon ve kumanda tertibatı'],
-          ['hidrolik_boru_kirilma', 'Varsa hidrolik boru kırılma / akış kısıtlama valfi'],
-          ['guvenlik_bileseni_diger', 'Diğer güvenlik bileşenleri ve ekipman etiketleri'],
+          ['elektrikli_makine', 'Elektrikli makine / motor', 'electric'],
+          ['gsm_modulu', 'GSM modülü', 'gsm'],
         ],
       },
       {
-        key: 'elektrikli_tahrik', title: 'Elektrikli tahrik ve askı', traction: 'Elektrikli', fields: [
-          ['elektrikli_tahrik_yontemi', 'Tahrik yöntemi (asenkron/redüktörlü, senkron vb.)'],
-          ['makine_konumu', 'Makine / motor konumu'],
-          ['makine_guc', 'Makine / motor gücü'],
-          ['makine_uretici_tip_seri', 'Makine / motor üretici, tip ve seri numarası'],
-          ['halat_tipi', 'Halat tipi, kol sayısı ve çapı'],
-          ['aski_duzeni', 'Askı oranı / askı düzeni'],
-          ['kasnak_caplari', 'Tahrik ve saptırma kasnağı çapları'],
-          ['verim_sarma_acisi', 'Dosyada beyan edilen verim / halat sarım açısı ve sahadaki doğrulama gözlemi'],
+        key: 'elektrikli_tahrik', tab: 'Elektrikli', group: 'olcu', title: 'Elektrikli tahrik ve askı ölçüleri', traction: 'Elektrikli', fields: [
+          ['elektrikli_tahrik_yontemi', 'Sahada görülen tahrik yöntemi', 'select'],
+          ['makine_konumu', 'Makine / motor konumu', 'select'],
+          ['makine_guc', 'Makine / motor gücü (kW)'],
+          ['halat_sayisi', 'Halat sayısı', 'select'],
+          ['halat_capi_mm', 'Halat çapı (mm)', 'select'],
+          ['aski_duzeni', 'Askı oranı / askı düzeni', 'select'],
+          ['tahrik_kasnak_capi_cm', 'Tahrik kasnağı çapı (cm)', 'number'],
+          ['saptirma_kasnak_capi_cm', 'Saptırma kasnağı çapı (cm)', 'number'],
+          ['halat_sarma_acisi', 'Halat sarım açısı (°)', 'number'],
         ],
       },
       {
-        key: 'kabin_kapilar', title: 'Kabin, girişler ve kapılar', fields: [
-          ['kabin_genislik', 'Kabin iç genişliği'],
-          ['kabin_derinlik', 'Kabin iç derinliği'],
-          ['kabin_yukseklik', 'Kabin iç yüksekliği'],
-          ['kabin_giris_sayisi_yeri', 'Kabin giriş sayısı ve konumları'],
-          ['kabin_kapi_acikligi', 'Kabin kapısı net açıklığı (genişlik × yükseklik)'],
-          ['kat_kapisi_acikligi', 'Kat kapısı net açıklığı (genişlik × yükseklik)'],
-          ['kapi_yangin_dayanimi', 'Varsa kapı yangına dayanım sınıfı'],
-          ['kilavuz_pabucu_araligi', 'Kabin kılavuz pabuçları düşey aralığı'],
-          ['kapi_yon_tip_panel', 'Kapı açılma yönü, tipi ve panel sayısı'],
+        key: 'kabin_kapilar', tab: 'Kabin', group: 'olcu', title: 'Kabin ve kabin/kat kapısı ölçüleri', fields: [
+          ['kabin_genislik_cm', 'Kabin iç genişliği (cm)', 'number'],
+          ['kabin_derinlik_cm', 'Kabin iç derinliği (cm)', 'number'],
+          ['kabin_yukseklik_cm', 'Kabin iç yüksekliği (cm)', 'number'],
+          ['kabin_kat_kapi_genislik_cm', 'Kabin ve kat kapısı net genişliği (cm)', 'number'],
+          ['kabin_kat_kapi_yukseklik_cm', 'Kabin ve kat kapısı net yüksekliği (cm)', 'number'],
+          ['kilavuz_pabucu_araligi_cm', 'Kabin kılavuz pabuçları düşey aralığı (cm)', 'number'],
+          ['kabin_kat_kapi_yonu', 'Kabin ve kat kapılarının açılma yönü', 'select'],
+          ['kabin_kat_kapi_tipi', 'Kabin ve kat kapılarının tipi', 'select'],
+          ['kabin_kat_kapi_panel_sayisi', 'Kabin ve kat kapılarının panel sayısı', 'select'],
+          ['ikinci_kapi_var', 'İkinci kabin ve kat kapısı var mı?', 'select'],
+          ['ikinci_kapi_yon', 'İkinci kabin ve kat kapılarının yönü', 'select'],
+          ['ikinci_kapi_tip', 'İkinci kabin ve kat kapılarının tipi', 'select'],
+          ['ikinci_kapi_panel_sayisi', 'İkinci kabin ve kat kapılarının panel sayısı', 'select'],
         ],
       },
       {
-        key: 'raylar', title: 'Kılavuz raylar ve bağlantılar', fields: [
-          ['kabin_ray_tip_olcu', 'Kabin rayı tipi ve ölçüsü'],
-          ['karsi_agirlik_ray_tip_olcu', 'Karşı ağırlık rayı tipi ve ölçüsü'],
+        key: 'raylar', tab: 'Raylar', group: 'olcu', title: 'Kılavuz ray bilgileri', fields: [
+          ['kabin_ray_tip_olcu', 'Kabin kılavuz rayı profili', 'select'],
+          ['karsi_agirlik_ray_tip_olcu', 'Karşı ağırlık kılavuz rayı profili', 'select'],
           ['ray_konum_aski', 'Rayların konumu ve askı düzeni'],
-          ['ray_toplam_boy', 'Toplam ray boyu'],
-          ['ray_konsol_araligi', 'Ray konsolu / bağlantı aralığı'],
+          ['ray_toplam_boy_cm', 'Toplam ray boyu (cm)', 'number'],
         ],
       },
       {
-        key: 'kuyu', title: 'Kuyu, boşluklar, tamponlar ve karşı ağırlık', fields: [
-          ['kuyu_genislik_derinlik', 'Kuyu genişliği ve derinliği'],
-          ['kuyu_dibi', 'Kuyu dibi derinliği'],
-          ['ust_bosluk', 'Üst kat / kuyu üst boşluğu'],
-          ['toplam_kuyu_olcusu', 'Toplam kuyu ölçüsü ve seyir mesafesi'],
-          ['raylar_arasi_mesafe', 'Kabin ve karşı ağırlık rayları arası mesafe'],
-          ['ray_kapi_mesafesi', 'Ray–kapı mesafeleri'],
-          ['karsi_agirlik_adet_olcu', 'Karşı ağırlık adedi ve ölçüleri'],
-          ['kismen_kapali_kuyu', 'Kısmen çevrili kuyu bilgisi'],
-          ['kuyu_alti_kullanim_yuk', 'Kuyu altında kullanılabilir alan / yük bulunan hacim bilgisi'],
-          ['tampon_strok_konum', 'Tampon tipi, stroku ve konumu'],
-          ['ust_alt_guvenli_bosluk', 'Kuyu üstü ve altı güvenli çalışma boşlukları'],
+        key: 'kuyu', tab: 'Kuyu', group: 'olcu', title: 'Kuyu, boşluklar ve karşı ağırlık ölçüleri', fields: [
+          ['kuyu_genislik_cm', 'Kuyu genişliği (cm)', 'number'],
+          ['kuyu_derinlik_cm', 'Kuyu derinliği (cm)', 'number'],
+          ['kuyu_dibi_cm', 'Kuyu dibi derinliği (cm)', 'number'],
+          ['son_kat_yuksekligi_cm', 'Son kat yüksekliği (cm)', 'number'],
+          ['kabin_raylar_arasi_cm', 'Kabin ana rayları arası (cm)', 'number'],
+          ['karsi_agirlik_raylar_arasi_cm', 'Karşı ağırlık rayları arası (cm)', 'number'],
+          ['ray_kapi_mesafesi_cm', 'Ray–kapı mesafesi (cm)', 'number'],
+          ['ana_ray_karsi_agirlik_ray_mesafesi_cm', 'Ana ray ile karşı ağırlık rayı arası mesafe (cm)', 'number'],
+          ['karsi_agirlik_konumu', 'Karşı ağırlık konumu (kat girişinden bakışla)', 'select'],
+          ['karsi_agirlik_parca_sayisi', 'Karşı ağırlık parça sayısı', 'number'],
+          ['karsi_agirlik_genislik_cm', 'Karşı ağırlık genişliği (cm)', 'number'],
+          ['karsi_agirlik_derinlik_cm', 'Karşı ağırlık derinliği (cm)', 'number'],
+          ['karsi_agirlik_yukseklik_cm', 'Karşı ağırlık yüksekliği (cm)', 'number'],
+          ['kismen_kapali_kuyu', 'Kuyu kısmen çevrili mi?', 'select'],
+          ['kismen_kapali_kuyu_detay', 'Kısmen çevrili kuyu açıklaması'],
+          ['kuyu_alti_kullanim_yuk', 'Kuyu altında kullanılabilir alan / yük bulunan hacim var mı?', 'select'],
+          ['kuyu_alti_kullanim_yuk_detay', 'Kuyu altındaki kullanılabilir alan / yük bilgisi'],
+          ['kuyu_dibi_guvenlik_hacmi', 'Kuyu dibi güvenlik hacmi (yer ve tip; örn. 50X70X100 / sol arka)'],
+          ['kabin_ustu_guvenlik_hacmi', 'Kabin üstü güvenlik hacmi (yer ve tip; örn. 50X70X100 / kabin arka)'],
+          ['kabin_tampon_tipi', 'Kabin tamponu tipi', 'select'],
+          ['kabin_tampon_kaide_yuksekligi_cm', 'Kabin tamponu kaide yüksekliği (cm)', 'number'],
+          ['kabin_tampon_yuksekligi_cm', 'Kabin tamponu yüksekliği (cm; kaide hariç)', 'number'],
+          ['kabin_tampon_stroku_cm', 'Kabin tamponu stroku (cm)', 'number'],
+          ['karsi_agirlik_tampon_tipi', 'Karşı ağırlık tamponu tipi', 'select'],
+          ['karsi_agirlik_tampon_kaide_yuksekligi_cm', 'Karşı ağırlık tamponu kaide yüksekliği (cm)', 'number'],
+          ['karsi_agirlik_tampon_yuksekligi_cm', 'Karşı ağırlık tamponu yüksekliği (cm; kaide hariç)', 'number'],
+          ['karsi_agirlik_tampon_stroku_cm', 'Karşı ağırlık tamponu stroku (cm)', 'number'],
         ],
       },
       {
-        key: 'hidrolik', title: 'Hidrolik tahrik', traction: 'Hidrolik', fields: [
+        key: 'hidrolik', tab: 'Hidrolik', group: 'olcu', title: 'Hidrolik tahrik ölçüleri', traction: 'Hidrolik', fields: [
           ['hidrolik_unite_konumu', 'Güç ünitesi konumu'],
-          ['hidrolik_motor', 'Motor gücü, üretici, tip ve seri numarası'],
-          ['hidrolik_halat', 'Varsa halat tipi, adedi, çapı ve askı düzeni'],
-          ['piston_makara_cap', 'Piston / üst makara çapları'],
-          ['piston_cap_adet_konum', 'Piston çapı, adedi ve konumu'],
-          ['hidrolik_kapi', 'Kapı düzeni ve açıklık bilgileri'],
-          ['hidrolik_valfler', 'Hidrolik valf ve boru kırılma tertibatı kimliği'],
+          ['hidrolik_motor_guc', 'Motor gücü (kW)'],
+          ['hidrolik_halat_sayisi', 'Hidrolik asansör halat sayısı (varsa)', 'optional_select'],
+          ['hidrolik_halat_capi_mm', 'Hidrolik asansör halat çapı (mm; varsa)', 'optional_select'],
+          ['hidrolik_piston_capi_cm', 'Piston çapı (cm)', 'number'],
+          ['hidrolik_makara_capi_cm', 'Üst makara çapı (cm)', 'number'],
+          ['hidrolik_piston_adedi', 'Piston adedi', 'number'],
+          ['hidrolik_piston_konumu', 'Piston konumu'],
+          ['hidrolik_valfler', 'Hidrolik valf ve boru kırılma tertibatı saha bilgisi'],
+          ['hidrolik_motor', 'Hidrolik güç ünitesi / motor', 'serial'],
+          ['hidrolik_boru_kirilma', 'Hidrolik valf / boru kırılma tertibatı', 'serial'],
         ],
       },
     ],
   };
+
+  const FR65_FIELD_OPTIONS = Object.freeze({
+    elektrikli_tahrik_yontemi: ['Dişli (redüktörlü)', 'Dişlisiz (gearless)', 'Diğer'],
+    makine_konumu: ['Makine dairesi', 'Kuyu içi'],
+    karsi_agirlik_konumu: ['Arkada', 'Sağda', 'Solda'],
+    aski_duzeni: ['1:1', '2:1', '4:1', 'Diğer'],
+    ikinci_kapi_var: ['Yok', 'Var'],
+    ikinci_kapi_yon: ['Sağ', 'Sol', 'Merkezi'],
+    ikinci_kapi_tip: ['Teleskopik', 'Merkezi'],
+    ikinci_kapi_panel_sayisi: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    halat_sayisi: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    halat_capi_mm: ['6', '6.5', '8', '10', '12'],
+    hidrolik_halat_sayisi: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    hidrolik_halat_capi_mm: ['6', '6.5', '8', '10', '12'],
+    kabin_kat_kapi_yonu: ['Sağ', 'Sol', 'Merkezi'],
+    kabin_kat_kapi_tipi: ['Teleskopik', 'Merkezi'],
+    kabin_kat_kapi_panel_sayisi: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    kabin_tampon_tipi: ['Hidrolik', 'Poliüretan'],
+    karsi_agirlik_tampon_tipi: ['Hidrolik', 'Poliüretan'],
+    kismen_kapali_kuyu: ['Yok', 'Var'],
+    kuyu_alti_kullanim_yuk: ['Yok', 'Var'],
+    kabin_ray_tip_olcu: ['T50', 'T70', 'T89', 'T90', 'T125', 'T140', 'Diğer / açıklama'],
+    karsi_agirlik_ray_tip_olcu: ['T50', 'T70', 'T89', 'T90', 'T125', 'T140', 'Diğer / açıklama'],
+  });
+
+  const FR65_FIELD_HELP = Object.freeze({
+    elektrikli_tahrik_yontemi: "Sahada görülen tipi seçin; 'Diğer' ise açıklama notu ekleyin.",
+    aski_duzeni: "Sahada görülen askı oranını seçin; listede yoksa 'Diğer' seçip not ekleyin.",
+    halat_sarma_acisi: 'Rehber: 180° sahada sık görülen bir değerdir; gerçek düzeni ölçerek kaydedin. Bu değer tek başına uygunluk ölçütü değildir.',
+    kabin_ray_tip_olcu: "Sahada görülen T profilini seçin; farklı profil varsa 'Diğer / açıklama' seçip not ekleyin.",
+    karsi_agirlik_ray_tip_olcu: "Sahada görülen T profilini seçin; farklı profil varsa 'Diğer / açıklama' seçip not ekleyin.",
+  });
+
+  const FR65_FLOW_ORDER = Object.freeze([
+    'kuyu', 'genel', 'kabin_kapilar', 'raylar', 'elektrikli_tahrik', 'seri_numaralari', 'hidrolik',
+  ]);
+
+  const FR65_FIELD_CONDITIONS = Object.freeze({
+    ikinci_kapi_yon: { key: 'ikinci_kapi_var', value: 'Var' },
+    ikinci_kapi_tip: { key: 'ikinci_kapi_var', value: 'Var' },
+    ikinci_kapi_panel_sayisi: { key: 'ikinci_kapi_var', value: 'Var' },
+    kismen_kapali_kuyu_detay: { key: 'kismen_kapali_kuyu', value: 'Var' },
+    kuyu_alti_kullanim_yuk_detay: { key: 'kuyu_alti_kullanim_yuk', value: 'Var' },
+  });
 
   const RP14 = {
     code: 'ÜB.RP.14',
@@ -173,7 +241,34 @@
   };
 
   function visibleFr65Sections(tractionType) {
-    return FR65.sections.filter(section => !section.traction || !tractionType || section.traction === tractionType);
+    const tractionKey = tractionType === 'Elektrikli' ? 'electric' : tractionType === 'Hidrolik' ? 'hydraulic' : null;
+    return FR65.sections
+      .filter(section => !section.traction || !tractionType || section.traction === tractionType)
+      .map(section => section.key === 'seri_numaralari' && tractionKey
+        ? { ...section, fields: section.fields.filter(([, , fieldType]) => !['electric', 'hydraulic'].includes(fieldType) || fieldType === tractionKey) }
+        : section)
+      .sort((left, right) => FR65_FLOW_ORDER.indexOf(left.key) - FR65_FLOW_ORDER.indexOf(right.key));
+  }
+
+  function fr65CaptureFieldActive(field, values = {}) {
+    const condition = FR65_FIELD_CONDITIONS[field[0]];
+    return !condition || String(values[condition.key]?.field_value || '') === condition.value;
+  }
+
+  function fr65CaptureFieldRecorded(field, value) {
+    if (!value || typeof value !== 'object') return false;
+    const fieldType = field[2];
+    if (fieldType === 'select' || fieldType === 'optional_select') return !!String(value.field_value || '').trim();
+    if (fieldType === 'optional_serial') {
+      if (value.var_mi === 'Yok') return true;
+      return value.var_mi === 'Var' && ['marka', 'tip', 'seri_no'].every(prop => String(value[prop] || '').trim());
+    }
+    if (fieldType === 'gsm') return ['marka', 'tip', 'imei'].every(prop => String(value[prop] || '').trim());
+    if (fieldType === 'serial' || field[0] === 'elektrikli_makine' ||
+        (FR65.sections.find(section => section.key === 'seri_numaralari')?.fields.some(([key]) => key === field[0]))) {
+      return ['marka', 'tip', 'seri_no'].some(prop => String(value[prop] || '').trim());
+    }
+    return ['field_value', 'note'].some(prop => String(value[prop] || '').trim());
   }
 
   function emptyRecord() {
@@ -212,5 +307,72 @@
     return { recorded, total: fields.length };
   }
 
-  root.AVES_TEKNIK_DOSYA_FORM = Object.freeze({ FR65, RP14, visibleFr65Sections, emptyRecord, normalize, countFr65 });
+  function emptyFr65Capture(updatedAt = null) {
+    return {
+      schema_version: 2,
+      saha_veri_akisi: 'fr65_saha_v1',
+      source_form: 'ÜB.FR.65',
+      source_revision: FR65.revision,
+      updated_at: updatedAt,
+      forms: { FR65: { values: {} } },
+    };
+  }
+
+  function countFr65Capture(record, tractionType, sectionKey = null) {
+    const source = record && typeof record === 'object' && !Array.isArray(record) ? record : {};
+    const forms = source.forms && typeof source.forms === 'object' ? source.forms : {};
+    const capture = forms.FR65 && typeof forms.FR65 === 'object'
+      ? forms.FR65
+      : (source.fr65 && typeof source.fr65 === 'object' ? source.fr65 : {});
+    const values = capture.values && typeof capture.values === 'object' ? capture.values : {};
+    const fields = visibleFr65Sections(tractionType)
+      .filter(section => !sectionKey || section.key === sectionKey)
+      .flatMap(section => section.fields)
+      .filter(field => fr65CaptureFieldActive(field, values))
+      .filter(field => {
+        if (field[2] !== 'optional_serial') return true;
+        const value = values[field[0]];
+        return value?.var_mi === 'Var' || ['marka', 'tip', 'seri_no'].some(prop => String(value?.[prop] || '').trim());
+      })
+      .filter(field => {
+        if (field[2] !== 'optional_select') return true;
+        return !!String(values[field[0]]?.field_value || '').trim();
+      });
+    const recorded = fields.filter(field => {
+      const [key] = field;
+      const value = values[key];
+      return fr65CaptureFieldRecorded(field, value);
+    }).length;
+    return { recorded, total: fields.length };
+  }
+
+  // Girilmemiş (boş) saha alanları, bölüm bölüm. Sayım kurallarıyla aynı süzgeçleri kullanır.
+  function missingFr65Fields(record, tractionType) {
+    const source = record && typeof record === 'object' && !Array.isArray(record) ? record : {};
+    const forms = source.forms && typeof source.forms === 'object' ? source.forms : {};
+    const capture = forms.FR65 && typeof forms.FR65 === 'object'
+      ? forms.FR65
+      : (source.fr65 && typeof source.fr65 === 'object' ? source.fr65 : {});
+    const values = capture.values && typeof capture.values === 'object' ? capture.values : {};
+    return visibleFr65Sections(tractionType).map(section => {
+      const fields = section.fields
+        .filter(field => fr65CaptureFieldActive(field, values))
+        .filter(field => {
+          if (field[2] === 'optional_serial') {
+            const value = values[field[0]];
+            return value?.var_mi === 'Var' || ['marka', 'tip', 'seri_no'].some(prop => String(value?.[prop] || '').trim());
+          }
+          if (field[2] === 'optional_select') return !!String(values[field[0]]?.field_value || '').trim();
+          return true;
+        })
+        .filter(field => !fr65CaptureFieldRecorded(field, values[field[0]]))
+        .map(field => field[1]);
+      return { key: section.key, title: section.title, fields };
+    }).filter(section => section.fields.length);
+  }
+
+  root.AVES_TEKNIK_DOSYA_FORM = Object.freeze({
+    FR65, RP14, FR65_FIELD_OPTIONS, FR65_FIELD_HELP, FR65_FIELD_CONDITIONS, FR65_FLOW_ORDER,
+    visibleFr65Sections, fr65CaptureFieldActive, emptyRecord, normalize, countFr65, emptyFr65Capture, countFr65Capture, missingFr65Fields,
+  });
 })(globalThis);

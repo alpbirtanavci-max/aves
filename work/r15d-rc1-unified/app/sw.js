@@ -1,11 +1,11 @@
 // AVES Saha — uygulama kabuğunu çevrimdışı kullanım için önbelleğe alır
-const CACHE = 'aves-saha-r15d-rc3972';
+const CACHE = 'aves-saha-r15d-rc3221';
 const ASSETS = [
-  './', './index.html', './section-mapping.js', './kapanis-guven-ozeti.js', './teknik-dosya-formlari.js', './denetim-form-setleri.js', './form-draft-journal.js', './app.js', './manifest.json', './logo.png', './aves-logo-white.png',
+  './', './index.html', './section-mapping.js', './kapanis-guven-ozeti.js', './veri-guvence.js', './demo.js', './teknik-dosya-formlari.js', './denetim-form-setleri.js', './form-draft-journal.js', './fr65-saha-tools.js', './yedek-geri-yukle.js', './tanilama.js', './deger-kontrol.js', './fr65-docx.js', './cihaz-durumu.js', './fr65-cikti.js', './fr65-sema.js', './config.js', './db.js', './api.js', './profil.js', './senkron.js', './yerel-yazma.js', './teknik-pdf.js', './ui-durum.js', './ui-foto.js', './ui-yonetim.js', './ui-kayit.js', './ui-liste.js', './ui-yeni.js', './ui-fr65.js', './ui-denetim.js', './ui-taslak.js', './ui-form.js', './ui-madde.js', './ui-kapanis.js', './ui-erisim.js', './ui-son.js', './baslat.js', './manifest.json', './logo.png', './aves-logo-white.png',
   './fonts/Inter-latin-ext.woff2', './fonts/Inter-latin.woff2',
   './fonts/Montserrat-latin-ext.woff2', './fonts/Montserrat-latin.woff2',
   './form-output.js', './vendor/jszip.min.js', './vendor/pdf-lib.min.js', './vendor/fontkit.umd.min.js',
-  './form-assets/form-output-manifest.json', './form-assets/DejaVuSans.ttf',
+  './form-assets/form-output-manifest.json', './form-assets/DejaVuSans.ttf', './form-assets/UB_FR_65.docx',
   './form-assets/UB_FR_38_R04.docx', './form-assets/UB_FR_38_R04.pdf',
   './form-assets/UB_FR_39_R02.docx', './form-assets/UB_FR_39_R02.pdf',
   './update.html', './update.js',
@@ -37,24 +37,37 @@ self.addEventListener('message', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && !k.startsWith('aves-pdfjs-')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
+
+const GEZINME_SURE_SINIRI_MS = 3000;
+
+async function sayfayiGetir(request) {
+  const agdan = fetch(request).then(resp => {
+    if (resp.ok) {
+      const kopya = resp.clone();
+      caches.open(CACHE).then(c => c.put('./index.html', kopya));
+    }
+    return resp;
+  });
+  const yerel = await caches.match('./index.html');
+  if (!yerel) return agdan;
+  let sayac;
+  const sure = new Promise(resolve => { sayac = setTimeout(() => resolve(yerel), GEZINME_SURE_SINIRI_MS); });
+  return Promise.race([agdan.then(resp => (resp.status >= 500 ? yerel : resp), () => yerel), sure])
+    .finally(() => clearTimeout(sayac));
+}
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   // API istekleri asla önbellekten dönmez — veri katmanı IndexedDB'de
   if (url.origin !== location.origin) return;
-  // Ana belge çevrimiçiyken daima ağdan doğrulanır. Böylece eski sürümün
-  // index.html'i cache içinde kalıp yeni yerel veritabanıyla karışmaz.
+  // Ana belge çevrimiçiyken ağdan doğrulanır. Zayıf sinyalde istek ne cevap ne hata
+  // döndürebildiği için süre sınırı vardır; dolunca cihazdaki kopya açılır.
   if (e.request.mode === 'navigate') {
-    e.respondWith(
-      fetch(e.request).then(resp => {
-        if (resp.ok) caches.open(CACHE).then(c => c.put('./index.html', resp.clone()));
-        return resp;
-      }).catch(() => caches.match('./index.html'))
-    );
+    e.respondWith(sayfayiGetir(e.request));
     return;
   }
   e.respondWith(
