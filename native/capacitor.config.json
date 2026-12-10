@@ -2,5 +2,5 @@
   "appId": "com.avesasansor.saha",
   "appName": "AVES Saha",
   "webDir": "../work/r15d-rc1-unified/app",
-  "plugins": { "CapacitorSQLite": { "iosDatabaseLocation": "Library/CapacitorDatabase", "iosExcludeFromBackup": false } }
+  "plugins": { "CapacitorSQLite": { "iosDatabaseLocation": "Library/CapacitorDatabase", "iosExcludeFromBackup": false, "iosIsEncryption": true, "androidIsEncryption": true } }
 }

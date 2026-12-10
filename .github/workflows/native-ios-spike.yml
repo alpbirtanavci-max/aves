@@ -12,6 +12,7 @@ on:
     branches:
       - codex/native-offline-20261209
       - codex/native-journal-20261209
+      - codex/native-recovery-20261209
 
 jobs:
   ios-simulator-build:

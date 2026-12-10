@@ -23,8 +23,8 @@ Paket içindeki HTML/JS/CSS, internet veya Service Worker olmadan yüklenir. Bu,
 
 Gerçek cihaz testi tamamlanana kadar paket sahaya hazır sayılmaz. Sonraki veri güvence işi: kritik kayıtları native kalıcı depoya alma veya doğrulanmış dış yedeğe otomatik aktarma; bunun için mevcut IndexedDB verilerinin güvenli geçişi tasarlanmalıdır.
 
-## rc3.22.2 yerel işlem günlüğü (pilot)
+## rc3.22.3 yerel kurtarma katmanı (deneysel)
 
-Native pakette denetim cevapları ve bunlara bağlı gönderim kuyruğu IndexedDB'ye yazılmadan önce ayrıca SQLite işlem günlüğüne kaydedilir. Açılışta gönderilmemiş ve IndexedDB'de bulunmayan işlemler günlükten geri kurulur. Web/PWA bu ek katmanı kullanmaz. SQLite açılamıyorsa native uygulama kayıt ekranına geçmez; verilerin korunduğu yönünde yanlış bir onay göstermez. Günlük, hem ana işlem hem bağlı geçmiş işlemi sunucuya gönderildikten sonra silinir.
+Native pakette `denetimler`, `saha`, `kutuphane`, `gecmis` ve `kv` kayıtları (oturum ve profil dahil) SQLite snapshot'larında tutulur. Gönderim kuyruğu ayrıca SQLite'a yazılır; IndexedDB silinmişse kayıtlar ve bekleyen işler açılışta yeniden kurulur. SQLite dosyası SQLCipher ile şifrelenir; payload'lar ayrıca AES-GCM ile şifrelenir ve anahtar Android Keystore / iOS Keychain'de tutulur. Eski `aves_saha_journal` pilot günlüğü yeni depoya satır ve içerik doğrulaması yapılarak kopyalanır; eski kopya otomatik silinmez. Web/PWA yolu değişmez.
 
-Bu aşama yalnız `denetimler`, `saha_kontrol` ve değişim geçmişinin outbox yazma yolunu kapsar. Fotoğraflar, teknik PDF, oturum ve kimi doğrudan `DB.put` yolları hâlâ IndexedDB'dedir. Tam veri güvencesi ve Safari'den native pakete geçiş bu PR'ın sonucu değildir. Native kayıtlar cihazın uygulama alanında tutulur; uygulamayı kaldırmak veya cihazı kaybetmek yerel kopyayı kaybettirebilir. Gerçek Android/iPhone cihaz testi ve bağımsız yedek zorunludur.
+Fotoğraflar ve teknik PDF bu snapshot kapsamına dahil değildir; IndexedDB veya sunucu kopyaları ayrıca korunmalıdır. Uygulamayı kaldırmak ya da cihaz depolamasını temizlemek yerel kopyayı kaybettirebilir. Android için minimum sürüm API 23 (Android 6) oldu. Gerçek Android/iPhone cihazında zorla kapatma + çevrimdışı soğuk açılış testi ve bağımsız yedek doğrulaması yapılmadan saha dağıtımına hazır sayılmaz.
