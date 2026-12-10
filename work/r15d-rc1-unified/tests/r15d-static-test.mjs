@@ -10,7 +10,7 @@ const dataDir = path.join(root, 'data');
 const databaseDir = path.join(root, 'database');
 
 // app.js ve UI kapanışı bölündü: testler, yükleme sırasıyla birleştirilmiş uygulama kaynağını (eski tek dosya gibi) tarar.
-const appParcalari = ['config', 'db', 'demo', 'api', 'profil', 'senkron', 'yerel-yazma', 'teknik-pdf', 'ui-durum', 'ui-foto', 'ui-yonetim', 'ui-kayit', 'ui-liste', 'ui-yeni', 'ui-fr65', 'ui-denetim', 'ui-taslak', 'ui-form', 'ui-madde', 'ui-kapanis', 'ui-son', 'baslat'];
+const appParcalari = ['config', 'native-journal', 'db', 'demo', 'api', 'profil', 'senkron', 'yerel-yazma', 'teknik-pdf', 'ui-durum', 'ui-foto', 'ui-yonetim', 'ui-kayit', 'ui-liste', 'ui-yeni', 'ui-fr65', 'ui-denetim', 'ui-taslak', 'ui-form', 'ui-madde', 'ui-kapanis', 'ui-son', 'baslat'];
 const app = appParcalari.map(ad => fs.readFileSync(path.join(appDir, ad + '.js'), 'utf8')).join(String.fromCharCode(10));
 const sw = fs.readFileSync(path.join(appDir, 'sw.js'), 'utf8');
 const manifest = fs.readFileSync(path.join(appDir, 'manifest.json'), 'utf8');
@@ -18,6 +18,7 @@ const index = fs.readFileSync(path.join(appDir, 'index.html'), 'utf8');
 const headers = fs.readFileSync(path.join(appDir, '_headers'), 'utf8');
 const updateHtml = fs.readFileSync(path.join(appDir, 'update.html'), 'utf8');
 const updateJs = fs.readFileSync(path.join(appDir, 'update.js'), 'utf8');
+const nativeConfig = fs.readFileSync(path.resolve(root, '../../native/capacitor.config.json'), 'utf8');
 const sectionMappingJs = fs.readFileSync(path.join(appDir, 'section-mapping.js'), 'utf8');
 const closureSummaryJs = fs.readFileSync(path.join(appDir, 'kapanis-guven-ozeti.js'), 'utf8');
 const technicalDocsJs = fs.readFileSync(path.join(appDir, 'teknik-dosya-formlari.js'), 'utf8');
@@ -118,10 +119,14 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.1 sürümü', index.includes('R15D-RC3.22.1</b>'));
-test('app R15D rc3.22.1 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.1'"));
-test('service worker rc3.22.1 cache', sw.includes("aves-saha-r15d-rc3221'"));
-test('uygulama manifesti rc3.22.1 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.1"'));
+test('index R15D rc3.22.3 sürümü', index.includes('R15D-RC3.22.3</b>'));
+test('app R15D rc3.22.3 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.3'"));
+test('service worker rc3.22.3 cache', sw.includes("aves-saha-r15d-rc3223'"));
+test('uygulama manifesti rc3.22.3 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.3"'));
+test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
+test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
+test('native kurtarma payloadları AES-GCM ile şifrelenir; anahtar Keychain/Keystore eklentisinde tutulur', app.includes("name: 'AES-GCM'") && app.includes("registerPlugin('SecureStorage')") && app.includes('internalSetItem'));
+test('eski native günlük yeni şifreli günlüğe doğrulanarak aktarılır ve eski kopya korunur', app.includes('migrateLegacyJournal()') && app.includes('Eski yerel günlük doğrulanamadı; eski kopya korundu') && !app.includes('deleteDatabase({ database: legacyName })'));
 test('FR.65 araç modülü ana sayfada ve çevrimdışı pakette yükleniyor',
   index.includes('<script src="fr65-saha-tools.js"></script>') &&
   app.includes("'./fr65-saha-tools.js'") && sw.includes("'./fr65-saha-tools.js'"));
@@ -851,8 +856,8 @@ test('FR.65 silme sunucuda doğrulanır; yetki, çevrimiçi durum, senkron, taki
     remove.includes('Bu işlem geri alınamaz');
 })());
 test('FR.65 yerel silme atomiktir; saha ve fotoğraf satırları da temizlenir, değiştirilemez geçmiş korunur', (() => {
-  const start = app.indexOf('deleteInspectionLocal: (id) =>');
-  const end = app.indexOf('clear: (store)', start);
+  const start = app.indexOf('deleteInspectionLocal: async (id) =>');
+  const end = app.indexOf('clear: async (store)', start);
   const remove = app.slice(start, end);
   return remove.includes("db.transaction(['denetimler', 'saha', 'fotograflar', 'teknik_pdf', 'kv'], 'readwrite')") &&
     remove.includes("removeIndexedRows('saha')") &&

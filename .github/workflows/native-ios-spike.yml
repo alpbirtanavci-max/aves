@@ -11,33 +11,31 @@ on:
   push:
     branches:
       - codex/native-offline-20261209
+      - codex/native-journal-20261209
+      - codex/native-recovery-20261209
 
 jobs:
   ios-simulator-build:
     name: iOS simülatör derlemesi
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
       - name: Bağımlılıkları kur
         working-directory: native
         run: npm ci
-      - name: Web kaynağının production ile eş olduğunu doğrula
-        # Codex incelemesi (PR #27): native/ webDir'i doğrudan
-        # work/r15d-rc1-unified/app'i gösterir ama bu dal production'dan
-        # geride kalırsa paketlenen kabuk sessizce eskir. Bu adım, o dalın
-        # o an production'daki (claude/aves-saha-denetim-brief-4x9wxx)
-        # app/ klasörüyle BİREBİR aynı olmasını zorunlu kılar.
+      - name: Çalışma dalının güncel üretim sürümünü içerdiğini doğrula
         run: |
           git fetch origin claude/aves-saha-denetim-brief-4x9wxx
-          if ! git diff --quiet origin/claude/aves-saha-denetim-brief-4x9wxx -- work/r15d-rc1-unified/app; then
-            echo "::error::native/ dalındaki work/r15d-rc1-unified/app, production (claude/aves-saha-denetim-brief-4x9wxx) ile birebir eşleşmiyor. Önce bu dalı production'a senkronlayın (merge/rebase), sonra tekrar derleyin."
-            git diff --stat origin/claude/aves-saha-denetim-brief-4x9wxx -- work/r15d-rc1-unified/app
+          if ! git merge-base --is-ancestor origin/claude/aves-saha-denetim-brief-4x9wxx HEAD; then
+            echo "::error::Native hazırlık dalı güncel üretim dalını içermiyor; önce birleştirin."
             exit 1
           fi
-          echo "Web kaynağı production ile birebir eşleşiyor."
+          echo "Güncel üretim kodu bu dalın atası; bu dalın bilinçli app değişiklikleri paketlenecek."
       - name: iOS platformunu ekle
         working-directory: native
         run: npx cap add ios
@@ -58,6 +56,8 @@ jobs:
       - name: CocoaPods bağımlılıklarını kur
         working-directory: native/ios/App
         run: pod install
+      - name: Native kayıt günlüğü testi
+        run: node work/r15d-rc1-unified/tests/native-journal-test.mjs
       - name: Web varlıklarını native projeye senkronla
         working-directory: native
         run: npx cap sync ios

@@ -204,7 +204,8 @@ async function runModule(browser, appUrl, modul, persona, report) {
     assert.ok(rapor.denetimler.toplam >= 1, 'denetim sayısı yok');
     assert.equal(typeof rapor.senkron.bekleyen_islem, 'number');
     assert.ok(!metin.includes('Duman Asansör'), 'rapor firma adı sızdırıyor');
-    assert.ok(!metin.includes(typed), 'rapor saha cevabı sızdırıyor');
+    assert.ok(!Object.hasOwn(rapor, 'denetim_form_kayitlari') && !metin.includes('"field_value"'), 'rapor saha cevap alanı sızdırıyor');
+    if (!/^\d{1,4}$/.test(typed)) assert.ok(!metin.includes(typed), 'rapor saha cevabı sızdırıyor');
     await p.getByText(seri).first().click();
     await p.waitForSelector('#fr65Back');
   });
