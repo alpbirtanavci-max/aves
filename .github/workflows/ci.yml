@@ -58,6 +58,8 @@ jobs:
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
         run: node work/r15d-rc1-unified/tests/smoke/yedek-foto-duman-testi.mjs
+      - name: Native kapatip acma testi (gercek IndexedDB, sahte native gunluk)
+        run: node work/r15d-rc1-unified/tests/native-yeniden-acilis-testi.mjs
       - name: Zayif sinyalde acilis (service worker)
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome

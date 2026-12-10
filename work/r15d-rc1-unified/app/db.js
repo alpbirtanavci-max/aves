@@ -136,18 +136,22 @@ const DB = (() => {
   async function recoverNativeJournal() {
     const initialKeys = new Map();
     for (const store of ['denetimler', 'saha', 'gecmis']) initialKeys.set(store, new Set(await p(tx(store, 'readonly').getAllKeys())));
+    // Native görüntü (snapshot) yetkili kaynaktır: yerelde silinen kayıt görüntüden de silinir. Günlükte kalan eski bir
+    // yazma işlemi, silinmiş bir denetimi yeniden oluşturmasın diye yalnız görüntüsü olan kayıtlar geri konur.
+    const snapshotKeys = new Map();
+    for (const store of ['denetimler', 'saha', 'gecmis']) snapshotKeys.set(store, new Set((await AVES_NATIVE_JOURNAL.snapshotAll(store) || []).map(row => String(row?.id ?? row?.madde_id))));
     const recovered = new Map();
     const entries = await AVES_NATIVE_JOURNAL.list();
     for (const entry of entries) {
       const { store, arr, outboxItem, historyItems = [], historyOutboxItem } = entry.payload;
       for (const row of arr || []) {
         const id = row?.id || row?.madde_id;
-        if (id == null || initialKeys.get(store)?.has(id)) continue;
+        if (id == null || initialKeys.get(store)?.has(id) || !snapshotKeys.get(store)?.has(String(id))) continue;
         if (!recovered.has(store)) recovered.set(store, new Map());
         recovered.get(store).set(String(id), row);
       }
       for (const row of historyItems) {
-        if (row?.id == null || initialKeys.get('gecmis')?.has(row.id)) continue;
+        if (row?.id == null || initialKeys.get('gecmis')?.has(row.id) || !snapshotKeys.get('gecmis')?.has(String(row.id))) continue;
         if (!recovered.has('gecmis')) recovered.set('gecmis', new Map());
         recovered.get('gecmis').set(String(row.id), row);
       }
@@ -182,14 +186,22 @@ const DB = (() => {
     await AVES_NATIVE_JOURNAL.pruneAcknowledged();
   }
 
+  // Eski (native öncesi) kuyruk yalnızca bir kez günlüğe alınır. Her açılışta yinelenirse eski kuyruk kaydı, aynı kaydın
+  // daha yeni native görüntüsünü ezer. Görüntüler zaten ensureNativeSnapshots ile yerel veriden alındığı için satırlar
+  // yeniden yazılmaz; yalnız işlem sırası korunur.
   async function migrateOutboxToNativeJournal() {
+    if (await p(tx('kv', 'readonly').get('native_outbox_migrated'))) return;
+    const bilinen = new Set((await AVES_NATIVE_JOURNAL.listStandalone()).map(item => item.operation_id));
     const oldOutbox = await p(tx('outbox', 'readonly').getAll());
     for (const item of oldOutbox) {
+      if (item.operation_id && bilinen.has(item.operation_id)) continue;
       if (['denetimler', 'saha_kontrol', 'denetim_degisim_gecmisi'].includes(item.table) && Array.isArray(item.rows)) {
         const store = item.table === 'saha_kontrol' ? 'saha' : item.table === 'denetim_degisim_gecmisi' ? 'gecmis' : 'denetimler';
-        await AVES_NATIVE_JOURNAL.record({ store, arr: item.rows, outboxItem: item, historyItems: [], historyOutboxItem: null });
+        await AVES_NATIVE_JOURNAL.record({ store, arr: [], outboxItem: item, historyItems: [], historyOutboxItem: null });
       } else await AVES_NATIVE_JOURNAL.standaloneAdd(item);
     }
+    await AVES_NATIVE_JOURNAL.putSnapshots('kv', [{ key: 'native_outbox_migrated', value: true }]);
+    await p(tx('kv', 'readwrite').put(true, 'native_outbox_migrated'));
   }
 
   return {
