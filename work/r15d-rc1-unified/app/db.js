@@ -105,7 +105,11 @@ const DB = (() => {
     for (const store of nativeSnapshotStores) {
       if (await AVES_NATIVE_JOURNAL.initialized(store)) continue;
       const records = store === 'kv' ? await kvEntries() : await p(tx(store, 'readonly').getAll());
-      await AVES_NATIVE_JOURNAL.replaceSnapshot(store, records);
+      // Eski pilot günlüğünden aktarılan görüntü satırları (yerelde yoksa) silinmesin: yerel kayıt kazanır, eksikler korunur.
+      const anahtar = row => store === 'kv' ? row.key : store === 'kutuphane' ? row.madde_id : row.id;
+      const yerel = new Set(records.map(row => String(anahtar(row))));
+      const mevcut = (await AVES_NATIVE_JOURNAL.snapshotAll(store) || []).filter(row => !yerel.has(String(anahtar(row))));
+      await AVES_NATIVE_JOURNAL.replaceSnapshot(store, [...records, ...mevcut]);
     }
   }
   async function restoreNativeSnapshots() {
@@ -288,7 +292,9 @@ const DB = (() => {
     del: async (store, key) => { await AVES_NATIVE_JOURNAL.deleteSnapshot(store, key); return p(tx(store,'readwrite').delete(key)); },
     deleteInspectionLocal: async (id) => {
       const sahaRows = await p(tx('saha', 'readonly').index('byDenetim').getAll(IDBKeyRange.only(id)));
+      const sonDenetim = await p(tx('kv', 'readonly').get('last_inspection'));
       await AVES_NATIVE_JOURNAL.deleteSnapshot('denetimler', id);
+      for (const key of [`offline_ready_${id}`, `last_position_${id}`, ...(sonDenetim?.id === id ? ['last_inspection'] : [])]) await AVES_NATIVE_JOURNAL.deleteSnapshot('kv', key);
       await AVES_NATIVE_JOURNAL.deleteSnapshots('saha', sahaRows.map(row => row.id));
       return new Promise((resolve, reject) => {
       const t = db.transaction(['denetimler', 'saha', 'fotograflar', 'teknik_pdf', 'kv'], 'readwrite');

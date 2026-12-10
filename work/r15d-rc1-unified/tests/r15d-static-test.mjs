@@ -857,7 +857,7 @@ test('FR.65 silme sunucuda doğrulanır; yetki, çevrimiçi durum, senkron, taki
 })());
 test('FR.65 yerel silme atomiktir; saha ve fotoğraf satırları da temizlenir, değiştirilemez geçmiş korunur', (() => {
   const start = app.indexOf('deleteInspectionLocal: async (id) =>');
-  const end = app.indexOf('clear: (store)', start);
+  const end = app.indexOf('clear: async (store)', start);
   const remove = app.slice(start, end);
   return remove.includes("db.transaction(['denetimler', 'saha', 'fotograflar', 'teknik_pdf', 'kv'], 'readwrite')") &&
     remove.includes("removeIndexedRows('saha')") &&

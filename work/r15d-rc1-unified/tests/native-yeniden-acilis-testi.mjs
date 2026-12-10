@@ -99,7 +99,16 @@ await adim('native öncesi kuyruk kaydı bir kez günlüğe alınır ve her aç�
   assert.ok(eski[0].operation_id, 'günlük işlem kimliği vermeli');
 });
 
-console.log(`Native yeniden açılış: ${gecen}/5 adım geçti.`);
+await adim('silinen denetimin kv anahtarları yeniden açılışta geri gelmez', async () => {
+  await page.evaluate(async () => { await DB.kvSet('offline_ready_kv-7', true); await DB.kvSet('last_position_kv-7', 3); await DB.kvSet('last_inspection', { id: 'kv-7' }); await DB.deleteInspectionLocal('kv-7'); });
+  for (let i = 0; i < 2; i++) {
+    await ac();
+    const kalan = await page.evaluate(async () => [await DB.kvGet('offline_ready_kv-7'), await DB.kvGet('last_position_kv-7'), await DB.kvGet('last_inspection')]);
+    assert.deepEqual(kalan, [undefined, undefined, undefined], `açılış ${i + 1}`);
+  }
+});
+
+console.log(`Native yeniden açılış: ${gecen}/6 adım geçti.`);
 } catch (hata) { console.error(hata.message.split('\n').slice(0, 6).join('\n')); process.exitCode = 1; }
 finally { await browser.close(); app.close(); }
-if (gecen !== 5) process.exitCode = 1;
+if (gecen !== 6) process.exitCode = 1;

@@ -65,6 +65,18 @@ koprü.context.window.Capacitor.Plugins.SecureStorage = koprü.secureStorage;
 await koprü.journal.open();
 assert.equal(koprü.secureValues.size, 1, 'anahtar, Plugins.SecureStorage üzerinden de saklanır');
 
+const ios = harness({ secureValues: new Map() });
+const iosQuery = ios.context.window.Capacitor.Plugins.CapacitorSQLite.query;
+ios.context.window.Capacitor.Plugins.CapacitorSQLite.query = async arg => { const r = await iosQuery(arg); return { values: [{ ios_columns: ['payload'] }, ...r.values] }; };
+await ios.journal.open();
+assert.equal(await ios.journal.initialized('denetimler'), false, 'iOS sütun bilgisi satırı gerçek kayıt sayılmaz');
+await ios.journal.replaceSnapshot('denetimler', [{ id: 'ios-1' }]);
+assert.deepEqual(await ios.journal.snapshotAll('denetimler'), [{ id: 'ios-1' }]);
+
+const eskiAck = harness({ secureValues: new Map(), legacyRows: [{ id: 'ack-op', main_id: 'ack-op', history_id: null, payload: JSON.stringify({ store: 'saha', arr: [{ id: 'ack-row', denetim_id: 'd' }], outboxItem: { operation_id: 'ack-op' }, historyItems: [] }), main_ack: 0, history_ack: 0 }] });
+await eskiAck.journal.open();
+assert.ok(eskiAck.state.migrations.has('legacy-journal-v1'), 'geçmiş işlemi olmayan, history_ack=0 eski satır doğrulamada takılmaz');
+
 const web = runInNewContext(`${source}\nAVES_NATIVE_JOURNAL`, { window: {}, Promise, JSON, Error });
 assert.equal(await web.open(), false);
 await web.record(payload);

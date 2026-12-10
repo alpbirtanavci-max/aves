@@ -28,7 +28,8 @@ const AVES_NATIVE_JOURNAL = (() => {
   const rows = async (statement, values = []) => {
     const result = await sqlite.query({ database: name, statement, values });
     if (!Array.isArray(result?.values)) throw new Error('Native kayıtlar okunamadı');
-    return result.values;
+    // iOS'ta ham eklenti, sonuç dizisinin başına sütun bilgisi satırı ({ios_columns}) ekler; gerçek satır sayılmaz.
+    return result.values.filter(row => !(row && typeof row === 'object' && 'ios_columns' in row));
   };
   const executeSet = async set => {
     if (!set.length) return;
@@ -191,6 +192,7 @@ const AVES_NATIVE_JOURNAL = (() => {
       const set = [];
       const expectedPayloads = new Map();
       const expectedSnapshots = new Map();
+      const expectedAcks = new Map();
       for (const old of oldRows) {
         const payload = JSON.parse(old.payload);
         const main = normalizeOutbox(payload.outboxItem);
@@ -212,6 +214,7 @@ const AVES_NATIVE_JOURNAL = (() => {
         }
         const id = old.id || main.operation_id;
         expectedPayloads.set(id, normalized);
+        expectedAcks.set(id, old.history_ack ? 1 : history ? 0 : 1); // eklemede yazılan değer (geçmiş işlemi yoksa 1)
         set.push({
           statement: 'INSERT OR IGNORE INTO pending_operations (id,main_id,history_id,payload,main_ack,history_ack) VALUES (?,?,?,?,?,?)',
           values: [id, old.main_id || main.operation_id, old.history_id || history?.operation_id || null, await seal(normalized), old.main_ack ? 1 : 0, old.history_ack ? 1 : history ? 0 : 1],
@@ -223,7 +226,7 @@ const AVES_NATIVE_JOURNAL = (() => {
       for (const old of oldRows) {
         const id = old.id || old.main_id;
         const copied = await rows('SELECT id,payload,main_ack,history_ack FROM pending_operations WHERE id=?', [id]);
-        if (!copied.length || copied[0].main_ack !== (old.main_ack ? 1 : 0) || copied[0].history_ack !== (old.history_ack ? 1 : 0)) {
+        if (!copied.length || copied[0].main_ack !== (old.main_ack ? 1 : 0) || copied[0].history_ack !== expectedAcks.get(id)) {
           throw new Error('Eski yerel günlük doğrulanamadı; eski kopya korundu');
         }
         const actualPayload = await unseal(copied[0].payload);
@@ -357,7 +360,7 @@ const AVES_NATIVE_JOURNAL = (() => {
       const history = payload.historyOutboxItem ? normalizeOutbox(payload.historyOutboxItem) : null;
       const normalized = { ...payload, outboxItem: main, historyOutboxItem: history };
       const set = [];
-      for (const row of normalized.arr || []) {
+      for (const row of snapshotStores.has(normalized.store) ? normalized.arr || [] : []) {
         const key = keyFor(normalized.store, row);
         if (key != null) set.push(insertSnapshot(normalized.store, key, await seal(row)));
       }
