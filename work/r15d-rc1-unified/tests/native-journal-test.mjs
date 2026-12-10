@@ -10,7 +10,7 @@ function harness({ secureValues = new Map(), seedPending = [], seedStandalone = 
   const { state, calls, sqlite, secureStorage } = createSqliteMock({ secureValues, seedPending, seedStandalone, seedSnapshots, seedMeta, legacyRows, sqlSecretStored });
   const context = { window: { Capacitor: { isNativePlatform: () => true, Plugins: { CapacitorSQLite: sqlite }, registerPlugin: name => { assert.equal(name, 'SecureStorage'); return secureStorage; } } }, Promise, JSON, Error, Map, Set, TextEncoder, TextDecoder, crypto: webcrypto, btoa, atob, Date };
   const journal = runInNewContext(`${source}\nAVES_NATIVE_JOURNAL`, context);
-  return { journal, state, calls, secureValues };
+  return { journal, state, calls, secureValues, secureStorage, context };
 }
 
 const { journal, state, calls, secureValues } = harness();
@@ -58,6 +58,12 @@ assert.ok(plaintext.state.pending.get('plain-op').payload.startsWith('aves-json-
 const locked = harness({ sqlSecretStored: true, seedPending: [{ id: 'locked-op', main_id: 'locked-op', history_id: null, payload: 'aves-json-v1:existing.ciphertext', main_ack: 0, history_ack: 1 }] });
 await assert.rejects(locked.journal.open(), /anahtarı bulunamadı/);
 assert.equal(locked.secureValues.size, 0, 'missing key must not be replaced with a new key');
+
+const koprü = harness({ secureValues });
+koprü.context.window.Capacitor.registerPlugin = undefined; // gerçek WebView köprüsü: registerPlugin yok, eklenti Plugins içinde
+koprü.context.window.Capacitor.Plugins.SecureStorage = koprü.secureStorage;
+await koprü.journal.open();
+assert.equal(koprü.secureValues.size, 1, 'anahtar, Plugins.SecureStorage üzerinden de saklanır');
 
 const web = runInNewContext(`${source}\nAVES_NATIVE_JOURNAL`, { window: {}, Promise, JSON, Error });
 assert.equal(await web.open(), false);

@@ -46,8 +46,11 @@ const AVES_NATIVE_JOURNAL = (() => {
   }
   const base64ToBytes = value => Uint8Array.from(atob(value), character => character.charCodeAt(0));
   async function secureStore() {
-    if (!window.Capacitor?.registerPlugin) throw new Error('Güvenli yerel anahtar deposu bulunamadı');
-    return window.Capacitor.registerPlugin('SecureStorage');
+    const cap = window.Capacitor;
+    if (cap?.registerPlugin) return cap.registerPlugin('SecureStorage');
+    // Android/iOS WebView'ında yerel köprü nesnesinde registerPlugin yoktur; eklenti Plugins altında hazır gelir.
+    if (cap?.Plugins?.SecureStorage) return cap.Plugins.SecureStorage;
+    throw new Error('Güvenli yerel anahtar deposu bulunamadı');
   }
   async function loadPayloadKey() {
     secure = await secureStore();
