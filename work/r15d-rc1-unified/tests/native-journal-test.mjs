@@ -44,12 +44,9 @@ await journal.pruneAcknowledged();
 assert.equal((await journal.list()).length, 0, 'journal clears only after both related operations are acknowledged');
 assert.equal((await journal.listStandalone()).length, 0);
 
-const legacy = harness({ secureValues, legacyRows: [{ id: 'old-op', main_id: 'old-op', history_id: null, payload: JSON.stringify({ store: 'saha', arr: [{ id: 'old-row', denetim_id: 'den-legacy' }], outboxItem: { operation_id: 'old-op' }, historyItems: [] }), main_ack: 0, history_ack: 1 }] });
-await legacy.journal.open();
-assert.equal((await legacy.journal.list())[0].payload.outboxItem.operation_id, 'old-op', 'legacy plaintext journal rows migrate without losing pending data');
-assert.ok(legacy.state.pending.get('old-op').payload.startsWith('aves-json-v1:'));
-assert.ok([...legacy.state.snapshots.values()].some(row => row.record_key === 'old-row'), 'legacy pending row is copied into native snapshot');
-assert.ok(legacy.state.migrations.has('legacy-journal-v1'), 'legacy import is marked only after row verification');
+const eskiDeneme = harness({ secureValues, legacyRows: [{ ios_columns: ['id'] }] });
+await eskiDeneme.journal.open();
+assert.ok(!eskiDeneme.calls.some(call => call[1] === 'aves_saha_journal' || call[1]?.database === 'aves_saha_journal'), 'yayınlanmamış deneme günlüğü açılışı engellemez ve ona dokunulmaz');
 
 const plaintext = harness({ secureValues, sqlSecretStored: true, seedPending: [{ id: 'plain-op', main_id: 'plain-op', history_id: null, payload: JSON.stringify({ store: 'saha', arr: [], outboxItem: { operation_id: 'plain-op' } }), main_ack: 0, history_ack: 1 }] });
 await plaintext.journal.open();
@@ -73,12 +70,8 @@ assert.equal(await ios.journal.initialized('denetimler'), false, 'iOS sütun bil
 await ios.journal.replaceSnapshot('denetimler', [{ id: 'ios-1' }]);
 assert.deepEqual(await ios.journal.snapshotAll('denetimler'), [{ id: 'ios-1' }]);
 
-const eskiAck = harness({ secureValues: new Map(), legacyRows: [{ id: 'ack-op', main_id: 'ack-op', history_id: null, payload: JSON.stringify({ store: 'saha', arr: [{ id: 'ack-row', denetim_id: 'd' }], outboxItem: { operation_id: 'ack-op' }, historyItems: [] }), main_ack: 0, history_ack: 0 }] });
-await eskiAck.journal.open();
-assert.ok(eskiAck.state.migrations.has('legacy-journal-v1'), 'geçmiş işlemi olmayan, history_ack=0 eski satır doğrulamada takılmaz');
-
 const web = runInNewContext(`${source}\nAVES_NATIVE_JOURNAL`, { window: {}, Promise, JSON, Error });
 assert.equal(await web.open(), false);
 await web.record(payload);
 assert.equal((await web.list()).length, 0, 'PWA path remains unchanged');
-console.log('Native recovery journal: 24/24 kontrol geçti.');
+console.log('Native recovery journal: 20/20 kontrol geçti.');

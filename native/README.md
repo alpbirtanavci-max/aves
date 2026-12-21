@@ -25,6 +25,6 @@ Gerçek cihaz testi tamamlanana kadar paket sahaya hazır sayılmaz. Sonraki ver
 
 ## rc3.22.3 yerel kurtarma katmanı (deneysel)
 
-Native pakette `denetimler`, `saha`, `kutuphane`, `gecmis` ve `kv` kayıtları (oturum ve profil dahil) SQLite snapshot'larında tutulur. Gönderim kuyruğu ayrıca SQLite'a yazılır; IndexedDB silinmişse kayıtlar ve bekleyen işler açılışta yeniden kurulur. SQLite dosyası SQLCipher ile şifrelenir; payload'lar ayrıca AES-GCM ile şifrelenir ve anahtar Android Keystore / iOS Keychain'de tutulur. Eski `aves_saha_journal` pilot günlüğü yeni depoya satır ve içerik doğrulaması yapılarak kopyalanır; eski kopya otomatik silinmez. Web/PWA yolu değişmez.
+Native pakette `denetimler`, `saha`, `kutuphane`, `gecmis` ve `kv` kayıtları (oturum ve profil dahil) SQLite snapshot'larında tutulur. Gönderim kuyruğu ayrıca SQLite'a yazılır; IndexedDB silinmişse kayıtlar ve bekleyen işler açılışta yeniden kurulur. SQLite dosyası SQLCipher ile şifrelenir; payload'lar ayrıca AES-GCM ile şifrelenir ve anahtar Android Keystore / iOS Keychain'de tutulur. Yayınlanmamış deneme sürümünün `aves_saha_journal` günlüğü okunmaz ve silinmez. Web/PWA yolu değişmez.
 
 Fotoğraflar ve teknik PDF bu snapshot kapsamına dahil değildir; IndexedDB veya sunucu kopyaları ayrıca korunmalıdır. Uygulamayı kaldırmak ya da cihaz depolamasını temizlemek yerel kopyayı kaybettirebilir. Android için minimum sürüm API 23 (Android 6) oldu. Gerçek Android/iPhone cihazında zorla kapatma + çevrimdışı soğuk açılış testi ve bağımsız yedek doğrulaması yapılmadan saha dağıtımına hazır sayılmaz.

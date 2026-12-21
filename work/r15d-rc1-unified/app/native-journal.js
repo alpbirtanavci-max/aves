@@ -2,7 +2,6 @@
 'use strict';
 const AVES_NATIVE_JOURNAL = (() => {
   const name = 'aves_saha_journal_v2';
-  const legacyName = 'aves_saha_journal';
   const snapshotStores = new Set(['denetimler', 'saha', 'kutuphane', 'gecmis', 'kv']);
   const secureKeyName = 'aves_saha_recovery_key_v1';
   const payloadPrefix = 'aves-json-v1:';
@@ -131,9 +130,6 @@ const AVES_NATIVE_JOURNAL = (() => {
     );
     CREATE TABLE IF NOT EXISTS snapshot_meta (
       store_name TEXT PRIMARY KEY NOT NULL, initialized INTEGER NOT NULL DEFAULT 1
-    );
-    CREATE TABLE IF NOT EXISTS native_migrations (
-      name TEXT PRIMARY KEY NOT NULL, row_count INTEGER NOT NULL, migrated_at TEXT NOT NULL
     );`, transaction: true });
     if (result?.changes?.changes === -1) throw new Error('Native kayıt tablosu oluşturulamadı');
     if (!hasPayloadKey) {
@@ -149,7 +145,6 @@ const AVES_NATIVE_JOURNAL = (() => {
     }
     ready = true;
     await migratePlaintextPayloads();
-    await migrateLegacyJournal();
     return true;
   }
 
@@ -168,86 +163,6 @@ const AVES_NATIVE_JOURNAL = (() => {
       set.push({ statement: 'UPDATE local_snapshots SET payload=? WHERE store_name=? AND record_key=?', values: [await seal(JSON.parse(row.payload)), row.store_name, row.record_key] });
     }
     await executeSet(set);
-  }
-
-  async function migrateLegacyJournal() {
-    const marked = await rows('SELECT name,row_count FROM native_migrations WHERE name=?', ['legacy-journal-v1']);
-    if (marked.length) return;
-    const exists = await sqlite.isDatabase({ database: legacyName });
-    if (!exists?.result) return;
-    let legacyOpened = false;
-    try {
-      try {
-        await sqlite.createConnection({ database: legacyName, encrypted: false, mode: 'no-encryption', version: 1, readonly: false });
-      } catch {
-        // An earlier app session may have left the connection registered.
-      }
-      await sqlite.open({ database: legacyName });
-      legacyOpened = true;
-      const table = await sqlite.isTableExists({ database: legacyName, table: 'pending_operations' });
-      const result = table?.result
-        ? await sqlite.query({ database: legacyName, statement: 'SELECT id,main_id,history_id,payload,main_ack,history_ack FROM pending_operations ORDER BY rowid' })
-        : { values: [] };
-      const oldRows = result.values || [];
-      const set = [];
-      const expectedPayloads = new Map();
-      const expectedSnapshots = new Map();
-      const expectedAcks = new Map();
-      for (const old of oldRows) {
-        const payload = JSON.parse(old.payload);
-        const main = normalizeOutbox(payload.outboxItem);
-        const history = payload.historyOutboxItem ? normalizeOutbox(payload.historyOutboxItem) : null;
-        const normalized = { ...payload, outboxItem: main, historyOutboxItem: history };
-        for (const row of payload.arr || []) {
-          const key = keyFor(payload.store, row);
-          if (key != null && snapshotStores.has(payload.store)) {
-            set.push(insertSnapshot(payload.store, key, await seal(row)));
-            expectedSnapshots.set(`${payload.store}\u0000${String(key)}`, row);
-          }
-        }
-        for (const row of payload.historyItems || []) {
-          const key = keyFor('gecmis', row);
-          if (key != null) {
-            set.push(insertSnapshot('gecmis', key, await seal(row)));
-            expectedSnapshots.set(`gecmis\u0000${String(key)}`, row);
-          }
-        }
-        const id = old.id || main.operation_id;
-        expectedPayloads.set(id, normalized);
-        expectedAcks.set(id, old.history_ack ? 1 : history ? 0 : 1); // eklemede yazılan değer (geçmiş işlemi yoksa 1)
-        set.push({
-          statement: 'INSERT OR IGNORE INTO pending_operations (id,main_id,history_id,payload,main_ack,history_ack) VALUES (?,?,?,?,?,?)',
-          values: [id, old.main_id || main.operation_id, old.history_id || history?.operation_id || null, await seal(normalized), old.main_ack ? 1 : 0, old.history_ack ? 1 : history ? 0 : 1],
-        });
-        if (!old.main_ack) set.push(insertStandalone(main, await seal(main)));
-        if (history && !old.history_ack) set.push(insertStandalone(history, await seal(history)));
-      }
-      await executeSet(set);
-      for (const old of oldRows) {
-        const id = old.id || old.main_id;
-        const copied = await rows('SELECT id,payload,main_ack,history_ack FROM pending_operations WHERE id=?', [id]);
-        if (!copied.length || copied[0].main_ack !== (old.main_ack ? 1 : 0) || copied[0].history_ack !== expectedAcks.get(id)) {
-          throw new Error('Eski yerel günlük doğrulanamadı; eski kopya korundu');
-        }
-        const actualPayload = await unseal(copied[0].payload);
-        if (JSON.stringify(actualPayload) !== JSON.stringify(expectedPayloads.get(id))) {
-          throw new Error('Eski yerel günlük verisi doğrulanamadı; eski kopya korundu');
-        }
-      }
-      for (const [snapshotKey, expected] of expectedSnapshots) {
-        const [store, key] = snapshotKey.split('\u0000');
-        const copied = await rows('SELECT payload FROM local_snapshots WHERE store_name=? AND record_key=?', [store, key]);
-        if (!copied.length || JSON.stringify(await unseal(copied[0].payload)) !== JSON.stringify(expected)) {
-          throw new Error('Eski yerel snapshot doğrulanamadı; eski kopya korundu');
-        }
-      }
-      await run('INSERT OR REPLACE INTO native_migrations (name,row_count,migrated_at) VALUES (?,?,?)', ['legacy-journal-v1', oldRows.length, new Date().toISOString()]);
-    } finally {
-      if (legacyOpened) {
-        await sqlite.close({ database: legacyName });
-        await sqlite.closeConnection({ database: legacyName });
-      }
-    }
   }
 
   function initialized(store) {
