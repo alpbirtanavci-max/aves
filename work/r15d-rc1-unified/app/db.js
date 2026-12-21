@@ -105,11 +105,7 @@ const DB = (() => {
     for (const store of nativeSnapshotStores) {
       if (await AVES_NATIVE_JOURNAL.initialized(store)) continue;
       const records = store === 'kv' ? await kvEntries() : await p(tx(store, 'readonly').getAll());
-      // Eski pilot günlüğünden aktarılan görüntü satırları (yerelde yoksa) silinmesin: yerel kayıt kazanır, eksikler korunur.
-      const anahtar = row => store === 'kv' ? row.key : store === 'kutuphane' ? row.madde_id : row.id;
-      const yerel = new Set(records.map(row => String(anahtar(row))));
-      const mevcut = (await AVES_NATIVE_JOURNAL.snapshotAll(store) || []).filter(row => !yerel.has(String(anahtar(row))));
-      await AVES_NATIVE_JOURNAL.replaceSnapshot(store, [...records, ...mevcut]);
+      await AVES_NATIVE_JOURNAL.replaceSnapshot(store, records);
     }
   }
   async function restoreNativeSnapshots() {

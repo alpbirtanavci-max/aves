@@ -104,7 +104,7 @@ async function erisimPaneliCiz() {
   panel.querySelectorAll('[data-devam-sil]').forEach(dugme => { dugme.onclick = async () => {
     const d = erisimDurumu.devamEden.find(item => item.id === dugme.dataset.devamSil);
     if (!navigator.onLine) { toast('Silmek için internet bağlantısı gerekir'); return; }
-    if (!confirm(`"${d.musteri_unvani || ''} · ${d.asansor_seri_no || ''}" silinecek.\n${Number(d.cevap_sayisi) || 0} cevap, son eşitleme ${zaman(d.updated_at)}.\nBu işlem geri alınamaz.`)) return;
+    if (!confirm(`"${d.musteri_unvani || ''} · ${d.asansor_seri_no || ''}" silinecek.\n${Number(d.cevap_sayisi) || 0} cevap, son eşitleme ${zaman(d.updated_at)}.\nKayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir.`)) return;
     dugme.disabled = true;
     try {
       await API.rpc('aves_denetim_sil', { p_id: d.id });

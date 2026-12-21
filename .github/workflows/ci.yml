@@ -169,3 +169,8 @@ jobs:
         run: $PSQL -f work/r15d-rc1-unified/database/90_r15d_rc3220_tek_cihaz.sql
       - name: Tek cihaz senaryolari
         run: $PSQL -f work/r15d-rc1-unified/tests/database/90_tek_cihaz.sql
+
+      - name: Migration 91 uygula (kapanis kilidi, takip siniri, silinen denetim saklama)
+        run: $PSQL -f work/r15d-rc1-unified/database/91_r15d_rc3224_saklama_ve_sinirlar.sql
+      - name: Saklama ve sinir senaryolari
+        run: $PSQL -f work/r15d-rc1-unified/tests/database/91_saklama_ve_sinirlar.sql

@@ -119,14 +119,14 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.3 sürümü', index.includes('R15D-RC3.22.3</b>'));
-test('app R15D rc3.22.3 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.3'"));
-test('service worker rc3.22.3 cache', sw.includes("aves-saha-r15d-rc3223'"));
-test('uygulama manifesti rc3.22.3 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.3"'));
+test('index R15D rc3.22.4 sürümü', index.includes('R15D-RC3.22.4</b>'));
+test('app R15D rc3.22.4 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.4'"));
+test('service worker rc3.22.4 cache', sw.includes("aves-saha-r15d-rc3224'"));
+test('uygulama manifesti rc3.22.4 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.4"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
 test('native kurtarma payloadları AES-GCM ile şifrelenir; anahtar Keychain/Keystore eklentisinde tutulur', app.includes("name: 'AES-GCM'") && app.includes("registerPlugin('SecureStorage')") && app.includes('internalSetItem'));
-test('eski native günlük yeni şifreli günlüğe doğrulanarak aktarılır ve eski kopya korunur', app.includes('migrateLegacyJournal()') && app.includes('Eski yerel günlük doğrulanamadı; eski kopya korundu') && !app.includes('deleteDatabase({ database: legacyName })'));
+test('yayınlanmamış deneme günlüğünü taşıyan kod yok', !app.includes('migrateLegacyJournal') && !app.includes("'aves_saha_journal'"));
 test('FR.65 araç modülü ana sayfada ve çevrimdışı pakette yükleniyor',
   index.includes('<script src="fr65-saha-tools.js"></script>') &&
   app.includes("'./fr65-saha-tools.js'") && sw.includes("'./fr65-saha-tools.js'"));

@@ -137,6 +137,21 @@ Uygulandıktan sonra dört hesapla elle:
 
 Geri alma: `aves89 …` politikaları ile `trg_zz_aves_*`, `trg_00_aves_*` tetikleyicileri drop edilir; veri silinmez.
 
+## 4e. Migration 91 — kapanış kilidi, takip sınırı, silinen denetimin 30 gün saklanması
+
+Otomatik: `tests/database/91_saklama_ve_sinirlar.sql`. Canlıya uygulamadan önce yedek alın.
+
+Uygulandıktan sonra elle:
+- [ ] B devam eden bir deneme denetimini siliyor; `select * from aves_silinen_denetim_listesi()` kaydı gösteriyor.
+- [ ] B `select aves_silinen_geri_yukle('<id>')` ile geri yüklüyor; A denetimi cevapları ve fotoğraflarıyla görüyor.
+- [ ] A, C'ye atanmış takip denetimine fotoğraf ve teknik PDF ekleyemiyor.
+
+- [ ] D (ilgisiz mühendis) silinen listesini boş alıyor, geri yükleyemiyor.
+
+Geri yükleme düğmesi arayüzde yoktur; yönetici oturumuyla işlev çağrılır (SQL düzenleyicide önce
+`select set_config('request.jwt.claims', '{"email":"<yönetici e-postası>"}', false);`).
+30 günü geçen kopyalar bir sonraki silme işleminde temizlenir.
+
 ## 5. PR'a eklenecek çıktı
 
 - Hangi Supabase branch'inde koşuldu, hangi migration'lar uygulanmıştı.
