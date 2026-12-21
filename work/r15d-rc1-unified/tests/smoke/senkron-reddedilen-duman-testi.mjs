@@ -148,6 +148,37 @@ try {
     }
   });
 
-  await report.step('sayfa hatası yok', async () => { const hatalar = s.errors.filter(e => !/favicon|manifest|status of 400/.test(e)); assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600)); });
+  // Yönetici denetimi sildikten sonra cihazda kalan alt işlemler: sunucu 403 (RLS) ya da 409 (yabancı anahtar) döner.
+  for (const [durum, etiket, hane] of [[403, 'forbidden', '4'], [409, 'conflict', '6']]) {
+    await report.step(`${durum} alan denetim, aynı turda diğer denetimin gönderimini durdurmaz`, async () => {
+      const silinmis = `${hane.repeat(8)}-${hane.repeat(4)}-4${hane.repeat(3)}-8${hane.repeat(3)}-${hane.repeat(12)}`;
+      const diger = silinmis.replace(/^.{8}/, '55555555');
+      await s.context.route('**/rest/v1/saha_kontrol*', route => route.request().method() === 'POST' && route.request().postData().includes(silinmis)
+        ? route.fulfill({ status: durum, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"code":"x","message":"silinmis denetim"}' })
+        : route.fallback());
+      const sonuc = await p.evaluate(async ({ silinmis, diger, email }) => {
+        for (const it of await DB.outboxAll()) await DB.outboxDel(it.seq);
+        const ekle = (table, rows, id) => DB.outboxAdd({ operation_id: crypto.randomUUID(), user_id: email, device_id: 'test', inspection_id: id,
+          entity_type: table, operation_type: 'upsert', table, rows, created_at: new Date().toISOString(), ts: Date.now(), attempt_count: 0, sync_status: 'pending' });
+        const madde = () => ({ id: crypto.randomUUID(), denetim_id: silinmis, madde_id: 'm1', sira_no: 1, bolum: 'x', standart_grubu: 'y', kontrol_basligi: 'z' });
+        const g = { id: diger, musteri_unvani: 'Diğer A.Ş.', asansor_seri_no: 'S-5555', olusturan_email: email, modul: 'Modül E',
+          ana_standart: 'EN 81-20', denetim_durumu: 'Devam Ediyor', makine_dairesi_tipi: 'MR' };
+        await ekle('saha_kontrol', [madde()], silinmis);
+        await ekle('saha_kontrol', [madde()], silinmis);
+        await ekle('denetimler', [g], diger);
+        // Arka planda süren gönderim varsa pushOutbox() hemen döner; ilk gerçek turu bekle.
+        for (let i = 0; i < 100; i++) {
+          await Sync.pushOutbox();
+          const q = await DB.outboxAll();
+          if (q.some(x => x.sync_status && x.sync_status !== 'pending' && x.sync_status !== 'sending')) return q.map(x => ({ d: x.inspection_id, s: x.sync_status }));
+          await new Promise(r => setTimeout(r, 100));
+        }
+      }, { silinmis, diger, email: persona.email });
+      assert.ok(sunucu.some(r => r.id === diger), 'diğer denetim aynı turda gitmedi: ' + JSON.stringify(sonuc));
+      assert.deepEqual(sonuc, [{ d: silinmis, s: etiket }, { d: silinmis, s: 'pending' }]);
+    });
+  }
+
+  await report.step('sayfa hatası yok', async () => { const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|403|409)/.test(e)); assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600)); });
 } finally { await browser.close(); app.close(); }
 process.exit(report.summary() ? 1 : 0);
