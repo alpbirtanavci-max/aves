@@ -119,11 +119,12 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.4 sürümü', index.includes('R15D-RC3.22.4</b>'));
-test('app R15D rc3.22.4 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.4'"));
-test('service worker rc3.22.4 cache', sw.includes("aves-saha-r15d-rc3224'"));
-test('uygulama manifesti rc3.22.4 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.4"'));
+test('index R15D rc3.22.5 sürümü', index.includes('R15D-RC3.22.5</b>'));
+test('app R15D rc3.22.5 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.5'"));
+test('service worker rc3.22.5 cache', sw.includes("aves-saha-r15d-rc3225'"));
+test('uygulama manifesti rc3.22.5 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.5"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
+test('iOS günlüğü cihaz yedeğine girmez (anahtar da eşitlenmez)', nativeConfig.includes('"iosExcludeFromBackup": true'));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
 test('native kurtarma payloadları AES-GCM ile şifrelenir; anahtar Keychain/Keystore eklentisinde tutulur', app.includes("name: 'AES-GCM'") && app.includes("registerPlugin('SecureStorage')") && app.includes('internalSetItem'));
 test('yayınlanmamış deneme günlüğünü taşıyan kod yok', !app.includes('migrateLegacyJournal') && !app.includes("'aves_saha_journal'"));
@@ -368,7 +369,7 @@ test('senkron merkezi: syncCenter + sync_warning kilidi kırılır + export',
   app.includes("KORUNAN_DURUMLAR = ['conflict', 'forbidden', 'rejected']"));
 test('eşitleme: sunucunun kalıcı doğrulama reddi (400 + 23514/23502/22xxx) kuyruğu bloklamaz; cihazda korunur, düzeltme yolu var',
   app.includes('function kaliciDogrulamaReddi(error)') && app.includes("item.sync_status = 'rejected'") &&
-  app.includes('reddedilenDenetimler.has(item.inspection_id)') && app.includes('async function reddedileniDuzelt(denetimId, makineDairesi)') &&
+  app.includes('atlananDenetimler.has(item.inspection_id)') && app.includes('async function reddedileniDuzelt(denetimId, makineDairesi)') &&
   app.includes('data-sync-duzelt') && app.includes('data-sync-md') &&
   fs.readFileSync(path.join(appDir, 'cihaz-durumu.js'), 'utf8').includes("'rejected'"));
 /* ---- Veri güvencesi (veri-guvence.js): saf mantık ---- */
@@ -853,8 +854,10 @@ test('FR.65 silme sunucuda doğrulanır; yetki, çevrimiçi durum, senkron, taki
     remove.includes('localPhotos.length || remotePhotos.length') &&
     remove.includes('updated_at=eq.${encodeURIComponent(serverRows[0].updated_at)}') &&
     remove.includes('const remaining = await API.select') &&
-    remove.includes('Bu işlem geri alınamaz');
+    remove.includes('Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir.');
 })());
+test('denetim silme onayı 30 gün saklamayı söyler; iki ekranda da “geri alınamaz” demez',
+  app.split('Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir.').length === 3 && !app.includes('Bu işlem geri alınamaz. Silinsin mi?') && !app.includes('Bu işlem geri alınamaz. Sunucudan'));
 test('FR.65 yerel silme atomiktir; saha ve fotoğraf satırları da temizlenir, değiştirilemez geçmiş korunur', (() => {
   const start = app.indexOf('deleteInspectionLocal: async (id) =>');
   const end = app.indexOf('clear: async (store)', start);

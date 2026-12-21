@@ -105,7 +105,7 @@ async function fr65SahaKaydiniSil(denetim, button = null) {
     return;
   }
   if (!confirm(`“${kimlik}” FR.65 saha kaydı ve bağlı verileri silinsin mi?`)) return;
-  if (!confirm('Bu işlem geri alınamaz. Sunucudan ve bu cihazdan silinecek. Emin misiniz?')) return;
+  if (!confirm('Sunucudan ve bu cihazdan silinecek. Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir. Emin misiniz?')) return;
   if (!navigator.onLine || !API.loggedIn) {
     toast('Denetimi silmek için internet bağlantısı gerekli; kayıt korunuyor');
     return;

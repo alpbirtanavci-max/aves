@@ -266,7 +266,7 @@ const Sync = (() => {
     pushRunning = true;
     let allSent = true;
     let gonderilen = 0;
-    const reddedilenDenetimler = new Set();
+    const atlananDenetimler = new Set();
     try {
       await retrySafeFr65Conflicts();
       const items = (await DB.outboxAll()).filter(item =>
@@ -279,7 +279,7 @@ const Sync = (() => {
         // başta okunan eski kopya DB'deki güncel kalemi ezmesin diye her turda yeniden okunur.
         const item = await DB.outboxGet(queued.seq);
         if (!item || (item.sync_status && !['pending', 'retry', 'sending'].includes(item.sync_status))) continue;
-        if (item.inspection_id && reddedilenDenetimler.has(item.inspection_id)) continue;
+        if (item.inspection_id && atlananDenetimler.has(item.inspection_id)) continue;
         try {
           item.sync_status = 'sending';
           item.attempt_count = (item.attempt_count || 0) + 1;
@@ -357,7 +357,7 @@ const Sync = (() => {
             item.rejected_at = new Date().toISOString();
             await DB.outboxPut(item);
             if (reddedilenDenetim) {
-              reddedilenDenetimler.add(reddedilenDenetim);
+              atlananDenetimler.add(reddedilenDenetim);
               for (const sonraki of await DB.outboxAll()) {
                 if (sonraki.seq === item.seq || sonraki.inspection_id !== reddedilenDenetim) continue;
                 if (sonraki.sync_status && !['pending', 'retry', 'sending'].includes(sonraki.sync_status)) continue;
@@ -392,7 +392,10 @@ const Sync = (() => {
             console.warn('Yetkisiz senkron işlemi cihazda korundu:', item.table);
             toast(warning.message);
             allSent = false;
-            break;
+            // Yalnız bu denetimin kalanı bekler (ör. sunucuda silinmiş denetim); diğer denetimlerin gönderimi sürer.
+            if (!item.inspection_id) break;
+            atlananDenetimler.add(item.inspection_id);
+            continue;
           }
           if (e.status === 409) {
             item.sync_status = 'conflict';
@@ -408,7 +411,10 @@ const Sync = (() => {
             console.warn('Senkron çakışması cihazda korundu:', item.table);
             toast(warning.message);
             allSent = false;
-            break;
+            // Yalnız bu denetimin kalanı bekler (ör. sunucuda silinmiş denetim); diğer denetimlerin gönderimi sürer.
+            if (!item.inspection_id) break;
+            atlananDenetimler.add(item.inspection_id);
+            continue;
           }
           item.sync_status = 'retry';
           item.last_error_code = e.status || null;
