@@ -854,8 +854,10 @@ test('FR.65 silme sunucuda doğrulanır; yetki, çevrimiçi durum, senkron, taki
     remove.includes('localPhotos.length || remotePhotos.length') &&
     remove.includes('updated_at=eq.${encodeURIComponent(serverRows[0].updated_at)}') &&
     remove.includes('const remaining = await API.select') &&
-    remove.includes('Bu işlem geri alınamaz');
+    remove.includes('Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir.');
 })());
+test('denetim silme onayı 30 gün saklamayı söyler; iki ekranda da “geri alınamaz” demez',
+  app.split('Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir.').length === 3 && !app.includes('Bu işlem geri alınamaz. Silinsin mi?') && !app.includes('Bu işlem geri alınamaz. Sunucudan'));
 test('FR.65 yerel silme atomiktir; saha ve fotoğraf satırları da temizlenir, değiştirilemez geçmiş korunur', (() => {
   const start = app.indexOf('deleteInspectionLocal: async (id) =>');
   const end = app.indexOf('clear: async (store)', start);

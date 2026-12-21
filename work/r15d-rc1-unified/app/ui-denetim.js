@@ -434,7 +434,7 @@ async function renderDenetim() {
       }
     }
     if (!confirm(`"${d.musteri_unvani} · ${d.asansor_seri_no}" denetimi ve tüm maddeleri silinecek. Emin misiniz?`)) return;
-    if (!confirm('Bu işlem geri alınamaz. Silinsin mi?')) return;
+    if (!confirm('Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir. Silinsin mi?')) return;
     const sahaRows = await DB.allByIndex('saha', 'byDenetim', currentDenetimId);
     for (const r of sahaRows) await DB.del('saha', r.id);
     await DB.del('denetimler', currentDenetimId);
