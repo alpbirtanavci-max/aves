@@ -98,9 +98,17 @@ try {
   });
 
   await report.step('sunucu düzelince “Şimdi gönder” veriyi yollar → çubuk yeşile döner', async () => {
-    delete s.fake.state.failNext;
-    s.fake.state.failNext = null;
+    // Sunucu tam düğmeye basıldığı anda düzelir. Daha önce düzeltilirse arka plan yeniden denemesi veriyi
+    // tıklamadan önce gönderir, düğme kaybolur ve test zaman aşımına düşer.
+    let duzeldi = false;
+    await p.exposeFunction('testSunucuDuzelt', () => {
+      delete s.fake.state.failNext;
+      s.fake.state.failNext = null;
+      duzeldi = true;
+    });
+    await p.evaluate(() => document.addEventListener('click', e => { if (e.target.closest('.guvence-eylem')) window.testSunucuDuzelt(); }, { capture: true, once: true }));
     await p.click('#veriGuvenceBar .guvence-eylem');
+    await until(async () => duzeldi, 'düğme tıklaması algılanmadı');
     await until(async () => sunucu.some(r => r.denetimi_yapan === 'Güvence Testi'), 'düzenleme sunucuya gitmedi');
     await p.evaluate(() => Sync.full());
     await until(async () => (await bar()).seviye === 'guvende', 'çubuk yeşile dönmedi');

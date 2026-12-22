@@ -327,7 +327,9 @@ try {
   });
 
   await report.step('sayfa hatası yok', async () => {
-    assert.deepEqual(s.errors.filter(e => e.startsWith('pageerror')), []);
+    // Rapor yalnız ilk satırı yazar: hatanın içeriği CI kaydında görünsün diye tek satıra indirilir.
+    const hatalar = s.errors.filter(e => e.startsWith('pageerror'));
+    assert.equal(hatalar.length, 0, hatalar.join(' ;; ').replace(/\s+/g, ' '));
   });
   await s.context.close();
 } finally { await browser.close(); app.close(); }
