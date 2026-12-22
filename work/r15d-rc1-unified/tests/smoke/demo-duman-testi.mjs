@@ -56,7 +56,19 @@ try {
     await s.context.close();
   });
 
+  await report.step('demo oluşturma kapalı: yetkili hesapta da panel görünmez', async () => {
+    const k = await newSession(browser, app.url, sahibi);
+    await login(k, sahibi);
+    await k.page.click('#btnYeni');
+    await k.page.waitForSelector('#fMusteri');
+    assert.equal(await k.page.locator('.demo-panel').count(), 0);
+    await k.context.close();
+  });
+
   const s = await newSession(browser, app.url, sahibi);
+  // Aşağıdaki adımlar cihazda kalmış demo kayıtların davranışını sınar; oluşturma yalnız testte açılır.
+  await s.context.addInitScript(() => { globalThis.AVES_DEMO_OLUSTURMA = true; });
+  await s.page.evaluate(() => { globalThis.AVES_DEMO_OLUSTURMA = true; }); // ilk sayfa zaten yüklü
   const p = s.page;
   const mesajlar = [];
   p.on('dialog', d => { mesajlar.push(d.message()); d.accept(); });

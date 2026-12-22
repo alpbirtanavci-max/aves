@@ -7,7 +7,9 @@ const AVES_DEMO = (() => {
   const YETKILI_EPOSTALAR = ['aavci@avesbelgelendirme.com.tr'];
   let onbellek = null;
 
-  const yetkili = eposta => YETKILI_EPOSTALAR.includes(String(eposta || '').trim().toLowerCase());
+  // Demo OLUŞTURMA kapalı (rc3.22.6): demo kayıt gerçek denetimle karışabiliyor. Cihazda kalmış demo kayıtlar demo olarak
+  // tanınmaya devam eder (sunucuya gitmez, silinmez). Bayrağı yalnız duman testi açar.
+  const yetkili = eposta => globalThis.AVES_DEMO_OLUSTURMA === true && YETKILI_EPOSTALAR.includes(String(eposta || '').trim().toLowerCase());
 
   async function liste() {
     if (!onbellek) onbellek = new Set((await DB.kvGet(KV)) || []);
