@@ -109,7 +109,7 @@ try {
     await p.evaluate(() => document.addEventListener('click', e => { if (e.target.closest('.guvence-eylem')) window.testSunucuDuzelt(); }, { capture: true, once: true }));
     await p.click('#veriGuvenceBar .guvence-eylem');
     await until(async () => duzeldi, 'düğme tıklaması algılanmadı');
-    await until(async () => sunucu.some(r => r.denetimi_yapan === 'Güvence Testi'), 'düzenleme sunucuya gitmedi');
+    await until(async () => sunucu.some(r => r.denetimi_yapan === 'Güvence Testi'), 'düzenleme sunucuya gitmedi', 40000); // süren bir gönderime denk gelirse 20 sn'lik tekrar beklenir
     await p.evaluate(() => Sync.full());
     await until(async () => (await bar()).seviye === 'guvende', 'çubuk yeşile dönmedi');
   });
