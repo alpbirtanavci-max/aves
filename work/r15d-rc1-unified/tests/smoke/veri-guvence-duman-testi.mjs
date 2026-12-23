@@ -159,6 +159,64 @@ try {
     assert.equal(indirildi, false, 'doğrulanmış denetimde yedek indirilmemeli');
   });
 
+  // 23.12 saha olayı: künye yazıldıktan hemen sonra "tamamla" → tamamlama eski sürümle gönderilip çakışmada kaldı.
+  // ozetBekle: önceki adım arayüzden tamamladıysa özet penceresi gecikmeli açılır; açılmasını bekleyip kapat.
+  const temizListe = async (firma, ozetBekle = false) => {
+    if (ozetBekle) await p.waitForSelector('.fr65-ozet .close');
+    await p.evaluate(() => { const k = document.querySelector('.fr65-ozet .close'); if (k) k.click(); });
+    await p.evaluate(() => { if (typeof showList === 'function') showList(); });
+    await p.waitForSelector('#btnYeni', { timeout: 15000 });
+    await createRecord(s, firma);
+    const id = await idOf();
+    await until(async () => { await p.evaluate(() => Sync.full()); return sunucu.some(r => r.id === id) && (await p.evaluate(id => DB.outboxAll().then(q => q.every(x => x.inspection_id !== id)), id)); }, 'yeni kayıt sunucuya gitmedi');
+    await new Promise(r => setTimeout(r, 2500)); // gecikmiş arka plan yeniden çizimi, yazılan künyeyi silmesin
+    return id;
+  };
+  const cakismalar = id => p.evaluate(async id => (await DB.outboxAll()).filter(x => x.inspection_id === id && x.sync_status === 'conflict').length, id);
+
+  await report.step('künye yazıp hemen “tamamla”: tamamlanma sunucuya gider, çakışma oluşmaz', async () => {
+    const id = await temizListe('Güvence C A.Ş.', true);
+    await p.fill('#fr65Adres', 'Akçalar');
+    await p.click('#fr65Complete');
+    await until(async () => (await p.evaluate(id => DB.get('denetimler', id), id)).denetim_durumu === 'Çalışma Tamamlandı', 'tamamlanmadı');
+    await p.evaluate(() => Sync.full());
+    await until(async () => sunucu.find(r => r.id === id).denetim_durumu === 'Çalışma Tamamlandı', 'tamamlanma sunucuya gitmedi', 6000);
+    assert.equal(sunucu.find(r => r.id === id).denetim_adresi, 'Akçalar');
+    assert.equal(await cakismalar(id), 0, 'çakışma kaldı');
+  });
+
+  // Eski sürümde takılmış kayıt: yalnız durum alanları, eskimiş sürüm damgasıyla.
+  const eskiSurumleTamamla = id => p.evaluate(async id => {
+    const d = await DB.get('denetimler', id);
+    const now = new Date().toISOString();
+    d.denetim_durumu = 'Çalışma Tamamlandı';
+    d.calisma_tamamlandi_at = now;
+    d.butunluk_hash = 'a'.repeat(64);
+    d.updated_at = now;
+    await localWrite('denetimler', d, 'denetimler', { conditional_update: {
+      expected_updated_at: '2020-01-01T00:00:00.000Z',
+      fields: ['denetim_durumu', 'calisma_tamamlandi_at', 'butunluk_hash', 'updated_at'],
+    } });
+  }, id);
+
+  await report.step('cihazda takılı kalmış tamamlama, sunucu o günden beri aynıysa kendiliğinden gider', async () => {
+    const id = await temizListe('Güvence D A.Ş.', true);
+    await eskiSurumleTamamla(id);
+    await until(async () => { await p.evaluate(() => Sync.full()); return sunucu.find(r => r.id === id).denetim_durumu === 'Çalışma Tamamlandı'; }, 'takılı tamamlama gitmedi', 8000);
+    assert.equal(await cakismalar(id), 0, 'çakışma kaldı');
+  });
+
+  await report.step('takılı tamamlama, sunucudaki ölçüler başka yerde değiştiyse gönderilmez (korunur)', async () => {
+    const id = await temizListe('Güvence E A.Ş.');
+    const satir = sunucu.find(r => r.id === id);
+    satir.denetim_form_kayitlari = JSON.parse(JSON.stringify(satir.denetim_form_kayitlari));
+    satir.denetim_form_kayitlari.forms.FR65.values.yuk = { field_value: '1000' };
+    await eskiSurumleTamamla(id);
+    for (let i = 0; i < 4; i++) await p.evaluate(() => Sync.full());
+    assert.notEqual(satir.denetim_durumu, 'Çalışma Tamamlandı', 'değişmiş sunucu kaydı ezildi');
+    assert.equal(await cakismalar(id), 1, 'çakışma korunmalı');
+  });
+
   await report.step('Modül G (ayrı oturum): maddeler sunucuyla birebir doğrulanır; çevrimdışı işaret “yalnızca bu cihazda”, sunucudaki sapma yakalanır', async () => {
     const g = await newSession(browser, app.url, persona);
     const q = g.page;

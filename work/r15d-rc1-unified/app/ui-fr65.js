@@ -1164,6 +1164,10 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         const total = AVES_TEKNIK_DOSYA_FORM.countFr65Capture(latestRecord, latest.tahrik_tipi);
         if (!confirm(`${total.recorded}/${total.total} FR.65 alanında veri var. Bu işlem yalnız veri toplama kaydını kapatır; uygunluk veya belgelendirme kararı vermez. Kaydı kapatmak istiyor musunuz?`)) return;
         if (!(await tamamlamaOncesiGuvence(latest.id))) return;
+        // Güvence adımı bekleyen işlemleri gönderir ve sunucu sürüm damgasını cihaza yazar; öncesinde
+        // okunan kopya eskimiştir. Eski damgayla gönderilen tamamlama çakışmada takılır.
+        Object.assign(latest, await DB.get('denetimler', d.id));
+        if (!canEditDenetim(latest)) { toast('Bu kayıt üzerinde değişiklik yetkiniz yok'); return; }
         const now = new Date().toISOString();
         const expectedUpdatedAt = latest.updated_at;
         latest.denetim_durumu = 'Çalışma Tamamlandı';
