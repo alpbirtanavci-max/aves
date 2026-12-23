@@ -896,7 +896,8 @@ const Sync = (() => {
       await API.upsert('cihaz_senkron_durumu', [satir]);
       sonDurumBildirimi = { imza, at: Date.now() };
     } catch (error) {
-      if ([400, 401, 403, 404].includes(error && error.status)) durumBildirimiKapali = true;
+      // 401 burada yok: oturum yeniden açıldığında bildirim sürmeli.
+      if ([400, 403, 404].includes(error && error.status)) durumBildirimiKapali = true;
     }
   }
 

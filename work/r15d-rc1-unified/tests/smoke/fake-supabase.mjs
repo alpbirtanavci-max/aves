@@ -83,9 +83,17 @@ export function createFakeSupabase({ profile, now = () => new Date().toISOString
     if (state.offline) return route.abort('internetdisconnected');
     if (state.failNext && state.failNext(entry)) { state.failNext = null; return route.fulfill(json(500, { message: 'enjekte edilen hata' })); }
 
+    // Oturum senaryoları: state.jeton ayarlıysa eski erişim anahtarı 401 alır; state.oturumDustu yenilemeyi de reddeder
+    // (Supabase refresh_token_already_used: ikinci bir cihaz eski anahtarı kullandığında tüm oturum iptal edilir).
     if (url.pathname === '/auth/v1/token') {
-      return route.fulfill(json(200, { access_token: 'fake-access', refresh_token: 'fake-refresh', user: { email: profile.email } }));
+      if (url.searchParams.get('grant_type') === 'refresh_token') {
+        await new Promise(r => setTimeout(r, state.yenilemeGecikmesi || 0));
+        if (state.yenilemeHatasi) return route.fulfill(json(state.yenilemeHatasi, { error_code: 'gecici' }));
+        if (state.oturumDustu) return route.fulfill(json(400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' }));
+      } else state.oturumDustu = false;
+      return route.fulfill(json(200, { access_token: state.jeton || 'fake-access', refresh_token: 'fake-refresh', user: { email: profile.email } }));
     }
+    if (state.oturumDustu || (state.jeton && req.headers().authorization !== 'Bearer ' + state.jeton)) return route.fulfill(json(401, { message: 'JWT expired' }));
     const TEKNIK = '/storage/v1/object/denetim-teknik-dosyalari/';
     const TEKNIK_OKU = '/storage/v1/object/authenticated/denetim-teknik-dosyalari/';
     if (method === 'POST' && url.pathname.startsWith(TEKNIK)) {
