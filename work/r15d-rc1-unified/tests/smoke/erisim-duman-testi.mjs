@@ -212,6 +212,18 @@ try {
     await o.page.waitForSelector('#oturumBandi', { timeout: 5000 });
     assert.match(await o.page.locator('#oturumBandi').innerText(), /Oturumunuz düştü/);
     assert.equal(await o.page.evaluate(() => DB.outboxCount()), 1, 'gönderilmemiş kayıt kayboldu');
+    // Çekmeyen telefonda düğme uygulamayı kilitlemez: giriş ekranı açılmaz, oturum ve yerel çalışma korunur.
+    await o.context.setOffline(true);
+    await o.page.click('#oturumGiris');
+    await o.page.waitForTimeout(500);
+    assert.equal(await o.page.locator('#lgEmail').count(), 0, 'çevrimdışıyken giriş ekranı açıldı');
+    await o.context.setOffline(false);
+    // Bağlantı zayıfken giriş ekranı açılsa da oturum silinmez: yeniden açılışta liste gelir.
+    await o.page.click('#oturumGiris');
+    await o.page.waitForSelector('#lgEmail');
+    await o.page.reload();
+    await o.page.waitForSelector('#dlist', { timeout: 60000 });
+    await o.page.waitForSelector('#oturumBandi', { timeout: 15000 });
     await o.page.click('#oturumGiris');
     await o.page.waitForSelector('#lgEmail');
     await o.page.fill('#lgEmail', muhendis.email);
@@ -231,6 +243,7 @@ try {
     const beklenmeyen = hatalar.filter(h => !h.includes('status of 403'));
     assert.deepEqual(beklenmeyen, [], JSON.stringify(beklenmeyen));
     assert.equal(hatalar.length - beklenmeyen.length, 1, JSON.stringify(hatalar));
+    assert.deepEqual(o.errors.filter(h => h.startsWith('pageerror')), [], JSON.stringify(o.errors));
   });
 } finally {
   await browser.close();

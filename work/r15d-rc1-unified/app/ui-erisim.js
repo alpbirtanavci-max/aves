@@ -174,7 +174,8 @@ async function girisCihaziSahiplen() {
 }
 
 // Sunucu oturumu iptal ettiyse uygulama sessizce beklemez: kullanıcıya söyler ve giriş ekranını açar.
-// Yerel kayıtlara dokunulmaz; çıkış düğmesiyle aynı yol izlenir.
+// Yerel kayıtlara ve saklı oturuma dokunulmaz: yeni giriş başarılı olmadan oturum silinirse, çekmeyen telefonda
+// denetçi uygulamaya geri dönemez. Başarılı giriş eskisinin üzerine yazar.
 function oturumBandiCiz(dustu) {
   let bant = document.getElementById('oturumBandi');
   if (!dustu) { if (bant) bant.remove(); return; }
@@ -186,10 +187,8 @@ function oturumBandiCiz(dustu) {
   bant.innerHTML = '<b>Oturumunuz düştü</b><small>Kayıtlar gönderilmiyor; cihazda korunuyor. Yeniden giriş yapın.</small><button type="button" class="btn btn-primary" id="oturumGiris">Giriş yap</button>';
   document.getElementById('app').before(bant);
   bant.querySelector('button').onclick = async () => {
+    if (!navigator.onLine) { toast('Giriş için internet bağlantısı gerekir; kayıtlar cihazda korunuyor'); return; }
     try { await UI.flushPendingEdits(); } catch { /* form taslağı ayrıca korunur */ }
-    await API.logout();
-    Profile.clear();
-    document.getElementById('cihazBandi')?.remove();
     UI.showLogin();
   };
 }
