@@ -173,6 +173,27 @@ async function girisCihaziSahiplen() {
   await cihaziSahiplen();
 }
 
+// Sunucu oturumu iptal ettiyse uygulama sessizce beklemez: kullanıcıya söyler ve giriş ekranını açar.
+// Yerel kayıtlara dokunulmaz; çıkış düğmesiyle aynı yol izlenir.
+function oturumBandiCiz(dustu) {
+  let bant = document.getElementById('oturumBandi');
+  if (!dustu) { if (bant) bant.remove(); return; }
+  if (bant) return;
+  bant = document.createElement('div');
+  bant.id = 'oturumBandi';
+  bant.className = 'sync-review-row';
+  bant.setAttribute('role', 'alert');
+  bant.innerHTML = '<b>Oturumunuz düştü</b><small>Kayıtlar gönderilmiyor; cihazda korunuyor. Yeniden giriş yapın.</small><button type="button" class="btn btn-primary" id="oturumGiris">Giriş yap</button>';
+  document.getElementById('app').before(bant);
+  bant.querySelector('button').onclick = async () => {
+    try { await UI.flushPendingEdits(); } catch { /* form taslağı ayrıca korunur */ }
+    await API.logout();
+    Profile.clear();
+    document.getElementById('cihazBandi')?.remove();
+    UI.showLogin();
+  };
+}
+
 function cihazBandiCiz(pasif) {
   let bant = document.getElementById('cihazBandi');
   if (!pasif || !API.loggedIn) { if (bant) bant.remove(); return; }

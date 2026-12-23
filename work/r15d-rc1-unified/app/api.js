@@ -8,18 +8,23 @@
 const API = (() => {
   let session = null;
   async function loadSession() { session = await DB.kvGet('session') || null; return session; }
-  async function saveSession(s) { session = s; if (s) await DB.kvSet('session', s); else await DB.kvDel('session'); }
+  async function saveSession(s) {
+    session = s; oturumBandiCiz(false);
+    if (s) await DB.kvSet('session', s); else await DB.kvDel('session');
+  }
 
   async function authFetch(path, opts = {}, retry = true) {
     const headers = Object.assign({
       'apikey': CONFIG.key,
       'Content-Type': 'application/json',
     }, opts.headers || {});
+    const kullanilan = session?.access_token;
     if (session) headers['Authorization'] = 'Bearer ' + session.access_token;
     if (path.startsWith('/rest/v1/')) headers['x-aves-cihaz'] = await getDeviceId(); // tek cihaz kuralı
     const resp = await fetch(CONFIG.url + path, Object.assign({}, opts, { headers }));
     if (resp.status === 401 && retry && session && session.refresh_token) {
-      const ok = await refresh();
+      // Bu istek uçarken anahtar yenilendiyse yeniden yenileme; yalnız isteği yeni anahtarla tekrarla.
+      const ok = session.access_token !== kullanilan || await refresh();
       if (ok) return authFetch(path, opts, false);
     }
     return resp;
@@ -37,14 +42,27 @@ const API = (() => {
     return session;
   }
 
-  async function refresh() {
+  // Aynı anda 401 alan istekler tek yenilemeyi paylaşır: sunucu yenileme anahtarını her kullanımda değiştirir.
+  let yenileme = null;
+  function refresh() {
+    if (!yenileme) yenileme = anahtariYenile().finally(() => { yenileme = null; });
+    return yenileme;
+  }
+
+  async function anahtariYenile() {
+    const eski = session;
     try {
       const resp = await fetch(CONFIG.url + '/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
         headers: { 'apikey': CONFIG.key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: session.refresh_token }),
+        body: JSON.stringify({ refresh_token: eski.refresh_token }),
       });
-      if (!resp.ok) return false;
+      if (session !== eski) return !!session; // bu arada çıkış ya da yeni giriş yapıldı
+      if (!resp.ok) {
+        // 400/401/403: oturum sunucuda iptal edilmiş, yeniden giriş şart. Ağ ve sunucu hataları geçicidir.
+        if ([400, 401, 403].includes(resp.status)) oturumBandiCiz(true);
+        return false;
+      }
       const data = await resp.json();
       await saveSession({ access_token: data.access_token, refresh_token: data.refresh_token, email: data.user.email });
       return true;

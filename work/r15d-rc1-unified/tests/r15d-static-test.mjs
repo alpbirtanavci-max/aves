@@ -119,10 +119,10 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.7 sürümü', index.includes('R15D-RC3.22.7</b>'));
-test('app R15D rc3.22.7 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.7'"));
-test('service worker rc3.22.7 cache', sw.includes("aves-saha-r15d-rc3227'"));
-test('uygulama manifesti rc3.22.7 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.7"'));
+test('index R15D rc3.22.8 sürümü', index.includes('R15D-RC3.22.8</b>'));
+test('app R15D rc3.22.8 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.8'"));
+test('service worker rc3.22.8 cache', sw.includes("aves-saha-r15d-rc3228'"));
+test('uygulama manifesti rc3.22.8 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.8"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
 test('iOS günlüğü cihaz yedeğine girmez (anahtar da eşitlenmez)', nativeConfig.includes('"iosExcludeFromBackup": true'));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));

@@ -179,6 +179,53 @@ try {
     assert.equal(y.fake.tables.takip_talepleri[0].atanan_email, muhendis.email);
   });
 
+  // Oturum senaryoları ayrı tarayıcıda: buradaki 401/400 konsol hataları beklenir.
+  const o = await oturum(browser, app.url, muhendis, t => t.denetimler.push(kayit('saha', {})));
+  await until(() => o.page.evaluate(async () => !!(await DB.get('denetimler', 'saha'))), 'kayıt inmedi');
+  const yenilemeSayisi = () => o.fake.log.filter(e => e.path === '/auth/v1/token' && e.query.includes('refresh_token')).length;
+
+  await report.step('oturum: aynı anda süresi dolan istekler tek yenileme yapar', async () => {
+    await o.page.waitForTimeout(1500);
+    o.fake.state.jeton = 'fake-access-2';
+    o.fake.state.yenilemeGecikmesi = 300;
+    const once = yenilemeSayisi();
+    const sonuc = await o.page.evaluate(() => Promise.all([1, 2, 3, 4].map(() => API.select('denetimler', 'select=id').then(r => r.length))));
+    assert.deepEqual(sonuc, [1, 1, 1, 1]);
+    assert.equal(yenilemeSayisi() - once, 1, 'yenileme isteği sayısı');
+    o.fake.state.yenilemeGecikmesi = 0;
+  });
+
+  await report.step('oturum: geçici yenileme hatasında "oturum düştü" uyarısı çıkmaz', async () => {
+    o.fake.state.jeton = 'fake-access-3';
+    o.fake.state.yenilemeHatasi = 503;
+    await o.page.evaluate(() => API.select('denetimler', 'select=id').catch(() => {}));
+    assert.equal(await o.page.locator('#oturumBandi').count(), 0);
+    o.fake.state.yenilemeHatasi = null;
+  });
+
+  await report.step('oturum düştü: uyarı çıkar, kayıt cihazda bekler; yeniden girişte gönderilir ve cihaz durumu bildirilir', async () => {
+    o.fake.state.oturumDustu = true;
+    await o.page.evaluate(async () => {
+      const d = await DB.get('denetimler', 'saha'); d.dosya_no = 'Y1';
+      await localWrite('denetimler', d, 'denetimler'); await Sync.full(); await Sync.durumBildir({ zorla: true });
+    });
+    await o.page.waitForSelector('#oturumBandi', { timeout: 5000 });
+    assert.match(await o.page.locator('#oturumBandi').innerText(), /Oturumunuz düştü/);
+    assert.equal(await o.page.evaluate(() => DB.outboxCount()), 1, 'gönderilmemiş kayıt kayboldu');
+    await o.page.click('#oturumGiris');
+    await o.page.waitForSelector('#lgEmail');
+    await o.page.fill('#lgEmail', muhendis.email);
+    await o.page.fill('#lgPass', 'yalniz-sahte-sunucu');
+    await o.page.click('#lgBtn');
+    await o.page.waitForSelector('#dlist', { timeout: 60000 });
+    await until(async () => o.fake.tables.denetimler.find(d => d.id === 'saha').dosya_no === 'Y1', 'bekleyen kayıt gönderilmedi');
+    assert.equal(await o.page.locator('#oturumBandi').count(), 0);
+    const say = () => o.fake.log.filter(e => e.method === 'POST' && e.path === '/rest/v1/cihaz_senkron_durumu').length;
+    const once = say();
+    await o.page.evaluate(() => Sync.durumBildir({ zorla: true }));
+    assert.ok(say() > once, 'cihaz durumu bildirimi kapalı kaldı');
+  });
+
   await report.step('sayfa hatası yok (eski cihaza verilen tek 403 dışında)', async () => {
     const hatalar = [...m.errors, ...y.errors];
     const beklenmeyen = hatalar.filter(h => !h.includes('status of 403'));
