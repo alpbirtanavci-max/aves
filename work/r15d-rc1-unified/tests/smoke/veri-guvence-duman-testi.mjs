@@ -217,6 +217,16 @@ try {
     assert.equal(await cakismalar(id), 1, 'çakışma korunmalı');
   });
 
+  await report.step('takılı tamamlama, sunucuda künye (seri no) değiştiyse gönderilmez', async () => {
+    const id = await temizListe('Güvence F A.Ş.');
+    const satir = sunucu.find(r => r.id === id);
+    satir.asansor_seri_no = 'BASKA-SERI';
+    await eskiSurumleTamamla(id);
+    for (let i = 0; i < 4; i++) await p.evaluate(() => Sync.full());
+    assert.notEqual(satir.denetim_durumu, 'Çalışma Tamamlandı', 'eski künyeyle mühür yazıldı');
+    assert.equal(await cakismalar(id), 1, 'çakışma korunmalı');
+  });
+
   await report.step('Modül G (ayrı oturum): maddeler sunucuyla birebir doğrulanır; çevrimdışı işaret “yalnızca bu cihazda”, sunucudaki sapma yakalanır', async () => {
     const g = await newSession(browser, app.url, persona);
     const q = g.page;

@@ -13,6 +13,8 @@ const Sync = (() => {
   const KORUNAN_DURUMLAR = ['conflict', 'forbidden', 'rejected'];
 
   const DURUM_DAYANAGI = ['denetim_durumu', 'calisma_tamamlandi_at', 'butunluk_hash', 'duzeltme_oturumu_id', 'denetim_adresi'];
+  // Mührün kapsadığı künye: geçmişte tutulmadığı için gönderilecek kayıtla karşılaştırılır.
+  const MUHUR_KUNYESI = ['modul', 'musteri_unvani', 'asansor_seri_no', 'denetim_tarihi', 'denetimi_yapan'];
   const durumDegeri = (alan, deger) => !deger ? null : (alan.endsWith('_at') ? Date.parse(deger) : String(deger));
 
   async function retrySafeFr65Conflicts() {
@@ -37,13 +39,14 @@ const Sync = (() => {
         const previousCapture = previous?.denetim_form_kayitlari;
         const formIslemi = item.conditional_update.fields.includes('denetim_form_kayitlari');
         const remoteRows = await API.select('denetimler',
-          `select=id,updated_at,denetim_form_kayitlari,teknik_dosya_kayitlari${formIslemi ? '' : `,${DURUM_DAYANAGI.join(',')}`}&id=eq.${encodeURIComponent(item.inspection_id)}&limit=1`);
+          `select=id,updated_at,denetim_form_kayitlari,teknik_dosya_kayitlari${formIslemi ? '' : `,${[...DURUM_DAYANAGI, ...MUHUR_KUNYESI].join(',')}`}&id=eq.${encodeURIComponent(item.inspection_id)}&limit=1`);
         if (remoteRows.length !== 1 || !remoteRows[0].updated_at ||
             !AVES_FR65_SAHA_TOOLS.sameCapture(previousCapture, remoteRows[0].denetim_form_kayitlari)) continue;
 
         if (!formIslemi) {
           // Durum değişikliği: sunucunun durumu da, ölçüleri de bu cihazın gördüğüyle aynı olmalı.
           const ayni = DURUM_DAYANAGI.every(alan => durumDegeri(alan, previous[alan]) === durumDegeri(alan, remoteRows[0][alan])) &&
+            MUHUR_KUNYESI.every(alan => durumDegeri(alan, item.rows[0][alan]) === durumDegeri(alan, remoteRows[0][alan])) &&
             AVES_FR65_SAHA_TOOLS.sameCapture(item.rows[0].denetim_form_kayitlari, remoteRows[0].denetim_form_kayitlari);
           if (!ayni) continue;
           item.conditional_update.expected_updated_at = remoteRows[0].updated_at;
