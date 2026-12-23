@@ -12,12 +12,18 @@ const Sync = (() => {
 
   const KORUNAN_DURUMLAR = ['conflict', 'forbidden', 'rejected'];
 
+  const DURUM_DAYANAGI = ['denetim_durumu', 'calisma_tamamlandi_at', 'butunluk_hash', 'duzeltme_oturumu_id', 'denetim_adresi'];
+  // Mührün kapsadığı künye: geçmişte tutulmadığı için gönderilecek kayıtla karşılaştırılır.
+  const MUHUR_KUNYESI = ['modul', 'musteri_unvani', 'asansor_seri_no', 'denetim_tarihi', 'denetimi_yapan'];
+  const durumDegeri = (alan, deger) => !deger ? null : (alan.endsWith('_at') ? Date.parse(deger) : String(deger));
+
   async function retrySafeFr65Conflicts() {
     if (typeof AVES_FR65_SAHA_TOOLS === 'undefined') return 0;
     const items = (await DB.outboxAll())
       .filter(item => item.sync_status === 'conflict' && item.last_error_code === 409 &&
         item.table === 'denetimler' && item.conditional_update &&
-        item.conditional_update.fields?.includes('denetim_form_kayitlari') &&
+        (item.conditional_update.fields?.includes('denetim_form_kayitlari') ||
+          item.conditional_update.fields?.includes('denetim_durumu')) &&
         item.rows?.[0]?.denetim_form_kayitlari?.saha_veri_akisi === 'fr65_saha_v1')
       .sort((a, b) => a.seq - b.seq);
     let recovered = 0;
@@ -29,11 +35,28 @@ const Sync = (() => {
         if (!matchingHistory.length) matchingHistory = history.filter(event =>
           event.created_at === item.created_at && event.islem_turu === 'denetim_guncelleme');
         if (matchingHistory.length !== 1) continue;
-        const previousCapture = matchingHistory[0].onceki_deger?.denetim_form_kayitlari;
+        const previous = matchingHistory[0].onceki_deger;
+        const previousCapture = previous?.denetim_form_kayitlari;
+        const formIslemi = item.conditional_update.fields.includes('denetim_form_kayitlari');
         const remoteRows = await API.select('denetimler',
-          `select=id,updated_at,denetim_form_kayitlari,teknik_dosya_kayitlari&id=eq.${encodeURIComponent(item.inspection_id)}&limit=1`);
+          `select=id,updated_at,denetim_form_kayitlari,teknik_dosya_kayitlari${formIslemi ? '' : `,${[...DURUM_DAYANAGI, ...MUHUR_KUNYESI].join(',')}`}&id=eq.${encodeURIComponent(item.inspection_id)}&limit=1`);
         if (remoteRows.length !== 1 || !remoteRows[0].updated_at ||
             !AVES_FR65_SAHA_TOOLS.sameCapture(previousCapture, remoteRows[0].denetim_form_kayitlari)) continue;
+
+        if (!formIslemi) {
+          // Durum değişikliği: sunucunun durumu da, ölçüleri de bu cihazın gördüğüyle aynı olmalı.
+          const ayni = DURUM_DAYANAGI.every(alan => durumDegeri(alan, previous[alan]) === durumDegeri(alan, remoteRows[0][alan])) &&
+            MUHUR_KUNYESI.every(alan => durumDegeri(alan, item.rows[0][alan]) === durumDegeri(alan, remoteRows[0][alan])) &&
+            AVES_FR65_SAHA_TOOLS.sameCapture(item.rows[0].denetim_form_kayitlari, remoteRows[0].denetim_form_kayitlari);
+          if (!ayni) continue;
+          item.conditional_update.expected_updated_at = remoteRows[0].updated_at;
+          item.sync_status = 'retry';
+          item.last_error_code = null;
+          item.last_error_message = null;
+          await DB.outboxPut(item);
+          recovered++;
+          continue;
+        }
 
         // The remote FR.65 snapshot still equals this operation's recorded base.
         // Only the row version drifted, so merge this capture into the latest remote

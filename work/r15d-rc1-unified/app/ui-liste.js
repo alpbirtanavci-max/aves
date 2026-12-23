@@ -401,6 +401,8 @@ function duzeltmeNedeniSec(d) {
   ov.onclick = e => { if (e.target === ov) close(); };
   ov.querySelectorAll('[data-reason]').forEach(btn => btn.onclick = async () => {
     btn.disabled = true;
+    // Ekran çizildikten sonra gönderim sürüm damgasını değiştirmiş olabilir; güncel kopyadan başla.
+    Object.assign(d, await DB.get('denetimler', d.id));
     const fr65Capture = fr65SahaKaydiMi(d);
     const expectedUpdatedAt = d.updated_at;
     const now = new Date().toISOString();
