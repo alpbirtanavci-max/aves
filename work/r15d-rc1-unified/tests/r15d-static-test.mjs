@@ -119,11 +119,11 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.9 sürümü', index.includes('R15D-RC3.22.9</b>'));
-test('app R15D rc3.22.9 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.9'"));
-test('service worker rc3.22.9 cache', sw.includes("aves-saha-r15d-rc3229'"));
+test('index R15D rc3.22.10 sürümü', index.includes('R15D-RC3.22.10</b>'));
+test('app R15D rc3.22.10 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.10'"));
+test('service worker rc3.22.10 cache', sw.includes("aves-saha-r15d-rc32210'"));
 test('service worker sayfa sürüm işareti index ile aynı', index.includes(`${/const SURUM = '([^']+)'/.exec(sw)?.[1]}</b>`));
-test('uygulama manifesti rc3.22.9 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.9"'));
+test('uygulama manifesti rc3.22.10 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.10"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
 test('iOS günlüğü cihaz yedeğine girmez (anahtar da eşitlenmez)', nativeConfig.includes('"iosExcludeFromBackup": true'));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
@@ -2046,7 +2046,7 @@ test('FR.65 saha kaydı: bütünlük mührü, seçmeli yedek, veri özeti, arşi
   app.includes('async function fr65ButunlukOzetiHesapla(d, hedefDurum)') &&
   app.includes('latest.butunluk_hash = integrity.hash') &&
   app.includes('async function yedekSecimiGoster()') &&
-  app.includes('async function yedekIndir(idler, button = null)') &&
+  app.includes('async function yedekIndir(idler, button = null, secenek = {})') &&
   app.includes("format: 'aves-cihaz-yedek'") &&
   app.includes('id="btnYedekSec"') && !app.includes('id="btnTumYedek"') &&
   !app.includes('id="fr65Backup"') && !app.includes('id="fr65Offline"') &&
