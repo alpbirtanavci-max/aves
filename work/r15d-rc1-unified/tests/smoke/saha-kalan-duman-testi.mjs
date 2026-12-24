@@ -511,6 +511,55 @@ try {
     await bosalt();
   });
 
+  if (!isWebkit()) await report.step('takip mühendisi indirme işareti yazmaz (sunucu reddedip kuyruğu tıkar)', async () => {
+    await bosalt();
+    const adet = await p.evaluate(async id => {
+      const kayit = await DB.get('denetimler', id);
+      const sahip = kayit.olusturan_email;
+      await DB.put('denetimler', { ...kayit, olusturan_email: 'baskasi@test.local' });
+      Object.defineProperty(Profile, 'canSeeAllInspections', { configurable: true, get: () => false });
+      currentDenetimId = id;
+      await fotografArsivIsaretle({ fotograf_arsiv_son_indirme_at: new Date().toISOString() });
+      const adet = await DB.outboxCount();
+      delete Profile.canSeeAllInspections;
+      await DB.put('denetimler', { ...(await DB.get('denetimler', id)), olusturan_email: sahip });
+      return adet;
+    }, id);
+    assert.equal(adet, 0, 'işaret kuyruğa girdi');
+  });
+
+  if (!isWebkit()) await report.step('çevrimdışı fotoğraf şeritte görünür; tamamlama fotoğraflardan önce sunucuya gitmez', async () => {
+    await p.reload();
+    await p.waitForSelector('#btnYeni', { timeout: 60000 });
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Foto');
+    await bosalt();
+    await offline(true);
+    await p.click('#fr65Foto');
+    await p.waitForSelector('.photo-modal');
+    assert.equal(await p.locator('.photo-video-plan').count(), 0, 'B/E/H1 ekranında Modül G video planı görünüyor');
+    const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 8; c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    await p.locator('.photo-add input[type=file]').first().setInputFiles([{ name: 'b.png', mimeType: 'image/png', buffer: png }]);
+    await until(async () => (await p.locator('.photo-pending').count()) === 1, 'bekleyen fotoğraf yok');
+    await p.click('.photo-modal .close');
+    await p.waitForSelector('.overlay', { state: 'detached' });
+    await until(async () => /1 fotoğraf/.test(await p.locator('#localSyncState').innerText()), 'şerit bekleyen fotoğrafı göstermiyor');
+    const sira = [];
+    const izle = r => {
+      if (r.method() === 'POST' && r.url().includes('/storage/v1/object/denetim-fotograflari/')) sira.push('foto');
+      if (r.url().includes('/rest/v1/denetimler') && r.method() !== 'GET' && /Tamamland/.test(r.postData() || '')) sira.push('tamamlama');
+    };
+    await p.click('#fr65Complete');
+    await until(() => p.evaluate(async id => (await DB.get('denetimler', id)).denetim_durumu === 'Çalışma Tamamlandı', id), 'tamamlanmadı', 30000);
+    p.on('request', izle);
+    await offline(false);
+    await bosalt();
+    await until(() => sira.length >= 2, `istekler: ${sira.join(',')}`);
+    p.off('request', izle);
+    assert.equal(sira[0], 'foto', `tamamlama fotoğraftan önce gitti: ${sira.join(',')}`);
+    await temizle();
+  });
+
   await report.step('sayfa hatası yok', async () => {
     const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource/.test(e));
     assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600));

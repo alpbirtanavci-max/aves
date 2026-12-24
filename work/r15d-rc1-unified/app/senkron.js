@@ -319,6 +319,8 @@ const Sync = (() => {
           item.attempt_count = (item.attempt_count || 0) + 1;
           item.last_attempt_at = new Date().toISOString();
           await DB.outboxPut(item);
+          if (item.table === 'denetimler' && item.rows?.[0]?.denetim_durumu === 'Çalışma Tamamlandı' &&
+              typeof denetimFotograflariniOnceGonder === 'function') await denetimFotograflariniOnceGonder(item.rows[0].id);
           if (item.op === 'delete') {
             await API.del(item.table, item.filter);
             const m = (item.filter || '').match(/id=eq\.(.+)/);
