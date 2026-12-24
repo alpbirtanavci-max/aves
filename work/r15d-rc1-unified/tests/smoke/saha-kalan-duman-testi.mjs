@@ -140,7 +140,9 @@ try {
     await p.waitForSelector('#fr65Back');
     await bekle(800);
     baskaCihazYazsin(alanlar[1], '4'); // form açıkken diğer cihazdan yeni veri
-    await p.evaluate(async () => { await Sync.full(); document.activeElement?.blur(); UI.refresh(); });
+    // Arka planda eşitleme sürüyorsa full() hemen döner; yeni veri cihaza inene kadar beklenir.
+    await until(async () => { await p.evaluate(() => Sync.full()); return (await yerelDegerler())[alanlar[1]]?.field_value === '4'; }, 'yeni veri cihaza gelmedi');
+    await p.evaluate(() => { document.activeElement?.blur(); UI.refresh(); });
     await bekle(2000);
     assert.equal(await p.evaluate(() => DB.outboxCount()), 0, 'yazılmadan kayıt kuyruğa girdi');
     await p.evaluate(id => showDenetim(id), id);
@@ -561,7 +563,8 @@ try {
   });
 
   await report.step('sayfa hatası yok', async () => {
-    const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource/.test(e));
+    // WebKit, sayfa değişirken yarıda kalan isteği kodda yakalansa da hata olarak bildirir (arka plan fotoğraf listesi).
+    const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource|rest\/v1\/denetim_fotograflari\?.*access control checks/.test(e));
     assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600));
   });
 } finally { await browser.close(); app.close(); }
