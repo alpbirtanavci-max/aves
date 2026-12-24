@@ -2046,7 +2046,7 @@ test('FR.65 saha kaydı: bütünlük mührü, seçmeli yedek, veri özeti, arşi
   app.includes('async function fr65ButunlukOzetiHesapla(d, hedefDurum)') &&
   app.includes('latest.butunluk_hash = integrity.hash') &&
   app.includes('async function yedekSecimiGoster()') &&
-  app.includes('async function yedekIndir(idler, button = null)') &&
+  app.includes('async function yedekIndir(idler, button = null, secenek = {})') &&
   app.includes("format: 'aves-cihaz-yedek'") &&
   app.includes('id="btnYedekSec"') && !app.includes('id="btnTumYedek"') &&
   !app.includes('id="fr65Backup"') && !app.includes('id="fr65Offline"') &&
