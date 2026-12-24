@@ -904,6 +904,59 @@ const Sync = (() => {
     return (m ? m[1].replace(/\\"/g, '"') : metin).replace(/^AVES_\w+:\s*/, '').slice(0, 200);
   }
 
+  // Sunucuda hiç bulunmayan kayıtlar. Yöneticiye kapalı (başkasının bitmemiş) denetim satır olarak okunamaz;
+  // bu yüzden liste işlevine de bakılır. Sorgu başarısızsa hata fırlar ve hiçbir şey silinemez.
+  async function sunucudaOlmayanlar(idler) {
+    const satirlar = await API.select('denetimler', `select=id&id=in.(${idler.map(encodeURIComponent).join(',')})`);
+    const gizli = await API.rpc('aves_devam_eden_denetimler', {});
+    const var_ = new Set([...satirlar, ...(gizli || [])].map(r => r.id));
+    return idler.filter(id => !var_.has(id));
+  }
+
+  async function yerelKaydiBirak(id) {
+    for (const e of await DB.allByIndex('gecmis', 'byDenetim', id)) await DB.del('gecmis', e.id);
+    await DB.deleteInspectionLocal(id);
+    const kuyruk = await DB.outboxAll();
+    for (const item of kuyruk) if (item.inspection_id === id) await DB.outboxDel(item.seq);
+    if (!kuyruk.some(i => i.inspection_id !== id && ['forbidden', 'conflict'].includes(i.sync_status))) await DB.kvDel('sync_warning');
+  }
+
+  // Sunucuda olmayan ve takılan kayıtlara "yedek al ve bu cihazdan sil" düğmesi (yalnız yönetici).
+  async function yerelSilmeSecenegi(ov, items, adOf) {
+    if (!Profile.canManage || !navigator.onLine) return;
+    const takili = [...new Set(items.filter(i => ['conflict', 'forbidden', 'rejected'].includes(i.sync_status)).map(i => i.inspection_id).filter(Boolean))];
+    if (!takili.length) return;
+    let yoklar;
+    try { yoklar = await sunucudaOlmayanlar(takili); }
+    catch (error) { console.warn('Sunucuda olmayan kayıtlar denetlenemedi', error.message); return; }
+    if (!yoklar.length || !ov.isConnected) return;
+    const liste = document.createElement('div');
+    liste.className = 'sync-review-list';
+    liste.innerHTML = yoklar.map(id => `<div class="sync-review-row is-conflict"><b>${escSync(adOf(id))}</b>` +
+      '<small>Bu kayıt sunucuda yok; yalnız bu cihazda duruyor.</small>' +
+      `<button class="btn btn-ghost" data-yerel-sil="${escSync(id)}">Yedek al ve bu cihazdan sil</button></div>`).join('');
+    ov.querySelector('.print-actions').before(liste);
+    liste.querySelectorAll('[data-yerel-sil]').forEach(btn => { btn.onclick = async () => {
+      const id = btn.dataset.yerelSil;
+      if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince yeniden deneyin'); return; }
+      if (!confirm(`"${adOf(id)}" yalnız bu cihazda. Önce yedeği indirilecek, sonra cihazdan KALICI olarak silinecek. Devam edilsin mi?`)) return;
+      btn.disabled = true;
+      try {
+        if (!(await sunucudaOlmayanlar([id])).length) throw new Error('Kayıt sunucuda bulundu; silinmedi');
+        if (!await yedekIndir([id])) { btn.disabled = false; return; }
+        await yerelKaydiBirak(id);
+        ov.remove();
+        toast('Kayıt bu cihazdan silindi');
+        await updatePill();
+        if (UI.currentDenetimId === id || currentView === 'list') await showList();
+      } catch (error) {
+        console.warn('Cihazdaki kayıt silinemedi', error.message);
+        toast(error.message || 'Silinemedi; kayıt cihazda duruyor');
+        btn.disabled = false;
+      }
+    }; });
+  }
+
   async function syncCenter() {
     const items = await DB.outboxAll();
     const warning = await DB.kvGet('sync_warning');
@@ -985,6 +1038,7 @@ const Sync = (() => {
     </div>`;
     document.body.appendChild(ov);
     const close = () => ov.remove();
+    yerelSilmeSecenegi(ov, items, adOf);
     ov.querySelector('.close').onclick = close;
     ov.querySelector('#syncReviewClose').onclick = close;
     ov.querySelector('#syncTanilama').onclick = () => { if (typeof UI !== 'undefined' && UI.tanilamaPaylas) UI.tanilamaPaylas(); };

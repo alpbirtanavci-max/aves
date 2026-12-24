@@ -418,6 +418,45 @@ try {
     assert.deepEqual(sonuc, [0]);
   });
 
+  await report.step('sunucuda hiç olmayan takılı kayıt, yedeği indirildikten sonra cihazdan silinebilir', async () => {
+    const yok = 'bbbbbbbb-0000-4000-8000-000000000001', var_ = 'bbbbbbbb-0000-4000-8000-000000000002', gizli = 'bbbbbbbb-0000-4000-8000-000000000003';
+    await cihaziGeriAl();
+    await kuyruguSil();
+    await gKur(var_, []);
+    // Yöneticiye kapalı (başkasının bitmemiş) kayıt: sunucuda var ama satır olarak okunamaz, yalnız listede görünür.
+    await s.context.route(SUPABASE_ORIGIN + '/rest/v1/rpc/aves_devam_eden_denetimler', route => route.fulfill({
+      status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify([{ id: gizli }]) }));
+    await p.evaluate(async ({ yok, var_, gizli, email }) => {
+      for (const [id, ad] of [[yok, 'Yok A.Ş.'], [var_, 'Var A.Ş.'], [gizli, 'Gizli A.Ş.']]) {
+        const row = { id, musteri_unvani: ad, asansor_seri_no: 'S', olusturan_email: email, modul: 'Modül G', denetim_durumu: 'Devam Ediyor' };
+        await DB.put('denetimler', row);
+        await DB.put('saha', { id: id.replace(/^bbbbbbbb/, 'cccccccc'), denetim_id: id, madde_id: 'M1', durum: 'Uygulanmaz' });
+        await DB.outboxAdd({ operation_id: crypto.randomUUID(), user_id: email, device_id: 'test', inspection_id: id, entity_type: 'denetimler',
+          operation_type: 'upsert', table: 'denetimler', rows: [row], created_at: new Date().toISOString(), ts: Date.now(), attempt_count: 1, sync_status: 'conflict' });
+      }
+    }, { yok, var_, gizli, email: persona.email });
+    await temizle();
+    await p.evaluate(() => Sync.syncCenter());
+    await p.waitForSelector(`[data-yerel-sil="${yok}"]`);
+    assert.deepEqual(await p.$$eval('[data-yerel-sil]', b => b.map(x => x.dataset.yerelSil)), [yok], 'sunucuda olan kayıt için de silme düğmesi çıktı');
+    // Yedek inmezse hiçbir şey silinmez.
+    await p.evaluate(() => { window.__indir = dosyaIndir; dosyaIndir = async () => { throw new DOMException('vazgeçildi', 'AbortError'); }; });
+    await p.click(`[data-yerel-sil="${yok}"]`);
+    await bekle(1500);
+    await p.evaluate(() => { dosyaIndir = window.__indir; });
+    assert.ok(await p.evaluate(id => DB.get('denetimler', id).then(Boolean), yok), 'yedek inmeden silindi');
+    const [indirme] = await Promise.all([p.waitForEvent('download'), p.click(`[data-yerel-sil="${yok}"]`)]);
+    assert.match(indirme.suggestedFilename(), /yedek\.json$/);
+    await until(() => p.evaluate(async id => !(await DB.get('denetimler', id)), yok), 'kayıt silinmedi');
+    const kalan = await p.evaluate(async id => [(await DB.allByIndex('saha', 'byDenetim', id)).length, (await DB.outboxAll()).filter(i => i.inspection_id === id).length], yok);
+    assert.deepEqual(kalan, [0, 0], 'madde ya da kuyruk kaydı kaldı');
+    for (const id of [var_, gizli]) assert.ok(await p.evaluate(id => DB.get('denetimler', id).then(Boolean), id), 'başka kayıt silindi');
+    await s.context.unroute(SUPABASE_ORIGIN + '/rest/v1/rpc/aves_devam_eden_denetimler');
+    await p.evaluate(async ids => { for (const id of ids) await DB.deleteInspectionLocal(id); }, [var_, gizli]);
+    await kuyruguSil();
+    await temizle();
+  });
+
   await report.step('sayfa hatası yok', async () => {
     const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource/.test(e));
     assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600));
