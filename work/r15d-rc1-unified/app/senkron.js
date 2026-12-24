@@ -913,6 +913,18 @@ const Sync = (() => {
     return idler.filter(id => !var_.has(id));
   }
 
+  // Cihazdan silinebilecekler: bütün işlemleri takılı (bekleyen işi olmayan), takip zinciri olmayan ve sunucuda bulunmayan kayıtlar.
+  async function silinebilirler(idler) {
+    const kuyruk = await DB.outboxAll();
+    const denetimler = await DB.all('denetimler');
+    const aday = idler.filter(id => {
+      const kalemler = kuyruk.filter(i => i.inspection_id === id);
+      return kalemler.length && kalemler.every(i => KORUNAN_DURUMLAR.includes(i.sync_status)) &&
+        !denetimler.some(d => d.id !== id && (d.takip_onceki_denetim_id === id || d.takip_ana_denetim_id === id));
+    });
+    return aday.length ? sunucudaOlmayanlar(aday) : [];
+  }
+
   async function yerelKaydiBirak(id) {
     for (const e of await DB.allByIndex('gecmis', 'byDenetim', id)) await DB.del('gecmis', e.id);
     await DB.deleteInspectionLocal(id);
@@ -924,10 +936,10 @@ const Sync = (() => {
   // Sunucuda olmayan ve takılan kayıtlara "yedek al ve bu cihazdan sil" düğmesi (yalnız yönetici).
   async function yerelSilmeSecenegi(ov, items, adOf) {
     if (!Profile.canManage || !navigator.onLine) return;
-    const takili = [...new Set(items.filter(i => ['conflict', 'forbidden', 'rejected'].includes(i.sync_status)).map(i => i.inspection_id).filter(Boolean))];
+    const takili = [...new Set(items.filter(i => KORUNAN_DURUMLAR.includes(i.sync_status)).map(i => i.inspection_id).filter(Boolean))];
     if (!takili.length) return;
     let yoklar;
-    try { yoklar = await sunucudaOlmayanlar(takili); }
+    try { yoklar = await silinebilirler(takili); }
     catch (error) { console.warn('Sunucuda olmayan kayıtlar denetlenemedi', error.message); return; }
     if (!yoklar.length || !ov.isConnected) return;
     const liste = document.createElement('div');
@@ -942,8 +954,11 @@ const Sync = (() => {
       if (!confirm(`"${adOf(id)}" yalnız bu cihazda. Önce yedeği indirilecek, sonra cihazdan KALICI olarak silinecek. Devam edilsin mi?`)) return;
       btn.disabled = true;
       try {
-        if (!(await sunucudaOlmayanlar([id])).length) throw new Error('Kayıt sunucuda bulundu; silinmedi');
-        if (!await yedekIndir([id])) { btn.disabled = false; return; }
+        // Açık ekrandaki yazmalar önce tamamlanır; silinen kayıt sonradan geri yazılmasın.
+        if (UI.currentDenetimId === id) await flushEditorWrites();
+        // Sunucu denetimi yedekten sonra: paylaşım sayfası dokunuştan hemen sonra açılabilsin.
+        if (!await yedekAlVeOnayla(id, 'kayıt bu cihazdan KALICI silinir.')) { btn.disabled = false; return; }
+        if (!(await silinebilirler([id])).length) throw new Error('Kayıt sunucuda bulundu ya da bekleyen işlemi var; silinmedi');
         await yerelKaydiBirak(id);
         ov.remove();
         toast('Kayıt bu cihazdan silindi');
@@ -1080,7 +1095,7 @@ const Sync = (() => {
         : 'Bu cihazdaki gönderilmemiş değişiklik bırakılacak; önce yedeği indirilecek. Devam edilsin mi?')) return;
       btn.disabled = true;
       try {
-        if (secim === 'sunucu' && !await yedekIndir([id])) { btn.disabled = false; return; }
+        if (secim === 'sunucu' && !await yedekAlVeOnayla(id, 'bu cihazdaki değişiklik bırakılır.')) { btn.disabled = false; return; }
         const { durumBirakildi } = await cakismayiCoz(id, secim);
         close();
         const ok = await full();

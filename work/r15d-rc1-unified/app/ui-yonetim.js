@@ -53,7 +53,8 @@ async function blobBase64(blob) {
 const base64Blob = (veri, tip) => new Blob([Uint8Array.from(atob(veri), c => c.charCodeAt(0))], { type: tip || 'image/jpeg' });
 
 // Yedek: seçilen denetimlerin cihazdaki tüm verisi ve sunucuya henüz gitmemiş fotoğraflar.
-async function yedekPaketiOlustur(idler) {
+// tumDosyalar: cihazdan silmeden önce "gönderilmiş" görünen fotoğraf ve PDF'ler de yedeğe girer.
+async function yedekPaketiOlustur(idler, { tumDosyalar = false } = {}) {
   const secili = new Set(idler);
   const denetimler = (await DB.all('denetimler')).filter(item => secili.has(item.id) && denetimGorunebilirMi(item));
   const gecerli = new Set(denetimler.map(item => item.id));
@@ -63,14 +64,14 @@ async function yedekPaketiOlustur(idler) {
   const cihazFotograflari = (await DB.all('fotograflar')).filter(foto => gecerli.has(foto.denetim_id) && !foto.deleted_at);
   const fotografSayisi = cihazFotograflari.length;
   const fotograflar = [];
-  for (const foto of cihazFotograflari.filter(f => f.sync_status === 'pending' && f.blob)) {
+  for (const foto of cihazFotograflari.filter(f => (tumDosyalar || f.sync_status === 'pending') && f.blob)) {
     const { blob, ...bilgi } = foto;
     fotograflar.push({ ...bilgi, veri_base64: await blobBase64(blob) });
   }
   // Sunucuya gitmemiş teknik dosya PDF'i başka hiçbir yerde yoktur.
   const teknikPdf = [];
   for (const kayit of await DB.all('teknik_pdf')) {
-    if (!gecerli.has(kayit.denetim_id) || kayit.sync_status === 'synced' || !kayit.blob) continue;
+    if (!gecerli.has(kayit.denetim_id) || (!tumDosyalar && kayit.sync_status === 'synced') || !kayit.blob) continue;
     const { blob, conflict_remote, ...bilgi } = kayit;
     teknikPdf.push({ ...bilgi, veri_base64: await blobBase64(blob) });
   }
@@ -99,10 +100,17 @@ Veri cihazınızda duruyor. Tamamlamadan önce bu denetimin YEDEĞİ indirilecek
   return true;
 }
 
-async function yedekIndir(idler, button = null) {
+// iPhone'da paylaşım açılamazsa indirme bağlantısı hiçbir şey kaydetmeden "başarılı" görünebilir;
+// veri bırakılmadan önce dosyanın kaydedildiği kullanıcıya sorulur.
+async function yedekAlVeOnayla(id, sonuc) {
+  if (!await yedekIndir([id], null, { tumDosyalar: true })) return false;
+  return confirm(`Yedek dosyasını kaydettiniz mi (Dosyalar / İndirilenler)? “Tamam” derseniz ${sonuc}`);
+}
+
+async function yedekIndir(idler, button = null, secenek = {}) {
   if (button) button.disabled = true;
   try {
-    const paket = await yedekPaketiOlustur(idler);
+    const paket = await yedekPaketiOlustur(idler, secenek);
     if (!paket.denetimler.length) { toast('Yedeklenecek denetim bulunamadı'); return; }
     const ad = paket.denetimler.length === 1
       ? `AVES_${String(paket.denetimler[0].asansor_seri_no || 'denetim').replace(/[^A-Za-z0-9._-]+/g, '_')}_${paket.olusturuldu.slice(0, 10)}_yedek.json`
