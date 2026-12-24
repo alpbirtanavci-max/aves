@@ -1,5 +1,5 @@
 // AVES Saha — uygulama kabuğunu çevrimdışı kullanım için önbelleğe alır
-const CACHE = 'aves-saha-r15d-rc3228';
+const CACHE = 'aves-saha-r15d-rc3229';
 const ASSETS = [
   './', './index.html', './section-mapping.js', './kapanis-guven-ozeti.js', './veri-guvence.js', './demo.js', './teknik-dosya-formlari.js', './denetim-form-setleri.js', './form-draft-journal.js', './fr65-saha-tools.js', './yedek-geri-yukle.js', './tanilama.js', './deger-kontrol.js', './fr65-docx.js', './cihaz-durumu.js', './fr65-cikti.js', './fr65-sema.js', './config.js', './native-journal.js', './db.js', './api.js', './profil.js', './senkron.js', './yerel-yazma.js', './teknik-pdf.js', './ui-durum.js', './ui-foto.js', './ui-yonetim.js', './ui-kayit.js', './ui-liste.js', './ui-yeni.js', './ui-fr65.js', './ui-denetim.js', './ui-taslak.js', './ui-form.js', './ui-madde.js', './ui-kapanis.js', './ui-erisim.js', './ui-son.js', './baslat.js', './manifest.json', './logo.png', './aves-logo-white.png',
   './fonts/Inter-latin-ext.woff2', './fonts/Inter-latin.woff2',
@@ -28,7 +28,15 @@ self.addEventListener('install', (e) => {
   // İlk kurulum kendiliğinden etkinleşir. Mevcut bir worker güncellenirken ise
   // yenisi beklemede kalır; denetçi "Şimdi güncelle" dediğinde aşağıdaki mesaj
   // işleyicisi skipWaiting() çağırır. Böylece güncelleme seçimi gerçekten çalışır.
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
+  e.waitUntil(caches.open(CACHE).then(async c => {
+    await c.addAll(ASSETS);
+    // Sunucu /index.html isteğini / adresine yönlendirir. Tarayıcı yönlendirilmiş cevabı sayfa açılışında
+    // kabul etmez: internet yokken uygulama açılmaz. Düz kopya olarak yeniden yazılır.
+    for (const yol of ['./index.html', './update.html']) {
+      const r = await c.match(yol);
+      if (r && r.redirected) await c.put(yol, new Response(await r.blob(), { status: r.status, headers: r.headers }));
+    }
+  }));
 });
 
 self.addEventListener('message', (e) => {

@@ -156,7 +156,7 @@ const Sync = (() => {
     return {
       bekleyen: bekleyenler.length,
       korunan: outbox.filter(it => KORUNAN_DURUMLAR.includes(it.sync_status)).length,
-      bekleyenFoto: Number(await DB.kvGet('bekleyen_foto_sayi')) || 0,
+      bekleyenFoto: [...(await bekleyenFotoOzeti()).values()].reduce((a, b) => a + b, 0),
       bekleyenPdf: pdf,
       enEskiMs: damgalar.length ? Date.now() - Math.min(...damgalar) : null,
       cevrimici: navigator.onLine,
@@ -445,7 +445,10 @@ const Sync = (() => {
           await DB.outboxPut(item);
           allSent = false;
           console.warn('Senkron duraksadı:', e.message);
-          break; // sıra korunur; sonraki denemede kaldığı yerden devam
+          // Sunucu cevap verip reddettiyse yalnız bu denetim bekler; bağlantı ya da oturum yoksa hepsi bekler.
+          if (!e.status || e.status === 401 || !item.inspection_id) break;
+          atlananDenetimler.add(item.inspection_id);
+          continue; // denetim içi sıra korunur
         }
         await updatePill();
       }

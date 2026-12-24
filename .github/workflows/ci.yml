@@ -54,6 +54,10 @@ jobs:
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
         run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      - name: Saha dayaniklilik duman testi (yavas ve kopan internet)
+        env:
+          PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
+        run: node work/r15d-rc1-unified/tests/smoke/saha-dayaniklilik-duman-testi.mjs
       - name: Yedek ve fotograf duman testi
         env:
           PLAYWRIGHT_CHROME_PATH: /usr/bin/google-chrome
@@ -102,6 +106,10 @@ jobs:
         env:
           PLAYWRIGHT_BROWSER: webkit
         run: node work/r15d-rc1-unified/tests/smoke/erisim-duman-testi.mjs
+      - name: Saha dayaniklilik duman testi (yavas ve kopan internet)
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: node work/r15d-rc1-unified/tests/smoke/saha-dayaniklilik-duman-testi.mjs
       # Yedek/fotograf testi burada yok: Playwright WebKit gecici profilde IndexedDB'ye Blob yazamiyor.
       - name: Zayif sinyalde acilis (service worker) (WebKit)
         env:

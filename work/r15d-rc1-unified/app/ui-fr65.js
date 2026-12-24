@@ -7,12 +7,13 @@
 'use strict';
 
 async function renderFr65SahaKaydi(initialDenetim = null) {
+  const girdiBaslangic = editorGirdiSayaci;
+  const oncekiDinleyici = activeFr65VersionListener;
+  const oncekiFlush = activeFr65Flush;
   if (activeFr65VersionListener) {
     window.removeEventListener('aves:fr65-server-version', activeFr65VersionListener);
     activeFr65VersionListener = null;
   }
-  activeFr65PdfObjectUrls.forEach(url => URL.revokeObjectURL(url));
-  activeFr65PdfObjectUrls = [];
   const d = initialDenetim || await DB.get('denetimler', currentDenetimId);
   if (!d || d.id !== currentDenetimId || !fr65SahaKaydiMi(d)) {
     activeFr65Flush = null;
@@ -23,7 +24,6 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
   let teknikPdfRecord = null;
   try { teknikPdfRecord = await AVES_TEKNIK_PDF.load(d.id); }
   catch (error) { console.warn('FR.65 teknik PDF bilgisi okunamadı; saha verisi korunuyor', error); }
-  stopFr65ScrollTracking();
   const editPermission = canEditDenetim(d) && !inspectionReadOnly;
   const normalized = denetimFormKaydi(d);
   const originalValues = JSON.parse(JSON.stringify(normalized.forms.FR65?.values || {}));
@@ -566,7 +566,18 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     </section>`;
   };
   if (currentView !== 'inspection' || currentDenetimId !== d.id) return; // geç kalan çizim başka ekranı ezmesin
-  app.innerHTML = `<div class="screen fr65-capture">
+  // Çizim hazırlanırken aynı denetime yazıldıysa ekran eski veriyle değiştirilmez; açık form çalışmaya devam eder.
+  if (girdiBaslangic !== editorGirdiSayaci && app.querySelector('.screen.fr65-capture')?.dataset.denetim === String(d.id)) {
+    window.removeEventListener('aves:fr65-server-version', activeFr65VersionListener);
+    activeFr65VersionListener = oncekiDinleyici;
+    if (oncekiDinleyici) window.addEventListener('aves:fr65-server-version', oncekiDinleyici);
+    activeFr65Flush = oncekiFlush;
+    return;
+  }
+  stopFr65ScrollTracking();
+  activeFr65PdfObjectUrls.forEach(url => URL.revokeObjectURL(url));
+  activeFr65PdfObjectUrls = [];
+  app.innerHTML = `<div class="screen fr65-capture" data-denetim="${esc(d.id)}">
       <div class="local-sync-state fr65-sync-strip ${protectedCount ? 'error' : (outbox.length ? 'pending' : 'ok')}" id="localSyncState">${esc(localState)}</div>
       <div class="inspection-toolbar">
         <button class="backlink" id="fr65Back">‹ Denetimler</button>

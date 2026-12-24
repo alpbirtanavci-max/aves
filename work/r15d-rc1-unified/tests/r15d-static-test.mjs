@@ -119,10 +119,10 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.8 sürümü', index.includes('R15D-RC3.22.8</b>'));
-test('app R15D rc3.22.8 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.8'"));
-test('service worker rc3.22.8 cache', sw.includes("aves-saha-r15d-rc3228'"));
-test('uygulama manifesti rc3.22.8 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.8"'));
+test('index R15D rc3.22.9 sürümü', index.includes('R15D-RC3.22.9</b>'));
+test('app R15D rc3.22.9 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.9'"));
+test('service worker rc3.22.9 cache', sw.includes("aves-saha-r15d-rc3229'"));
+test('uygulama manifesti rc3.22.9 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.9"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
 test('iOS günlüğü cihaz yedeğine girmez (anahtar da eşitlenmez)', nativeConfig.includes('"iosExcludeFromBackup": true'));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
@@ -1918,7 +1918,7 @@ test('FR.65 çevrimdışı güncellemeleri sunucuda updated_at karşılaştırma
   app.includes('const confirmApplied = async () =>') &&
   app.includes('await confirmApplied()') &&
   app.includes('sonucu doğrulanamadı ve cihazdaki veri korundu') &&
-  app.includes('stableStringify(current[0][field] ?? null) === stableStringify(patch[field] ?? null)') &&
+  app.includes('ayniDeger(field, current[0][field], patch[field])') &&
   app.includes("else if (item.conditional_update)") &&
   app.includes("condition.expected_updated_at") &&
   app.includes("item.sync_status = 'conflict'") &&
