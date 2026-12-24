@@ -282,7 +282,13 @@ const Sync = (() => {
     } catch (error) { console.warn('Fotoğraf aktarımı sürecek; cihazdaki dosya korundu', error); }
   }
 
+  // Aynı cihazda iki sekme aynı kuyruğu aynı anda göndermez.
   async function pushOutbox() {
+    if (!navigator.locks) return kuyruguGonder();
+    return navigator.locks.request('aves-gonderim', { ifAvailable: true }, kilit => (kilit ? kuyruguGonder() : false));
+  }
+
+  async function kuyruguGonder() {
     // Başka bir gönderim sürüyorsa bunu "tamamlandı" sayma; aksi halde eşzamanlı
     // full() çağrısı henüz gönderilmemiş yerel kayıtların üstüne PULL yapabilir.
     if (pushRunning) return false;
@@ -585,32 +591,48 @@ const Sync = (() => {
     }
   }
 
-  async function pullDenetimler() {
-    const rows = await API.selectPaged('denetimler', 'select=*&order=created_at.desc');
-    const deleted = (await DB.kvGet('deleted_ids')) || [];
-    const localRows = await DB.all('denetimler');
-    const pending = await pendingRows('denetimler');
-    const merged = new Map(rows.filter(r => !deleted.includes(r.id)).map(r => [r.id, r]));
-    // Sunucunun eksik/boş yanıtı açık bir silme bildirimi değildir. Yerel kayıtlar,
-    // bu cihazın doğrulanmış silme listesinde olmadıkça korunur.
-    for (const row of localRows) {
-      if (!deleted.includes(row.id) && !merged.has(row.id)) merged.set(row.id, row);
+  const kuyruktakiSatirlar = (kuyruk, table) => {
+    const map = new Map();
+    for (const item of kuyruk) {
+      if (item.table !== table || item.op === 'delete') continue;
+      for (const row of (item.rows || [])) if (row && row.id) map.set(row.id, row);
     }
-    for (const [id,row] of pending) merged.set(id,row);
-    await DB.replaceAll('denetimler', [...merged.values()]);
+    return map;
+  };
+
+  // Sunucudan gelen satır, ancak cihazdaki satır çekme boyunca değişmediyse ve gönderilmeyi beklemiyorsa yazılır.
+  // Sunucunun eksik/boş yanıtı açık bir silme bildirimi değildir: yerel kayıt korunur.
+  async function sunucudanAl(store, table, indexName, indexValue, getir, silinen = []) {
+    const oku = () => indexName ? DB.allByIndex(store, indexName, indexValue) : DB.all(store);
+    const once = new Map((await oku()).map(r => [r.id, stableStringify(r)]));
+    const onceBekleyen = kuyruktakiSatirlar(await DB.outboxAll(), table);
+    const rows = await getir();
+    await DB.merge(store, indexName, indexValue, (yerel, kuyruk) => {
+      const bekleyen = kuyruktakiSatirlar(kuyruk, table);
+      const merged = new Map(rows.filter(r => !silinen.includes(r.id)).map(r => [r.id, r]));
+      for (const row of yerel) {
+        if (silinen.includes(row.id)) continue;
+        const degisti = once.get(row.id) !== stableStringify(row) || onceBekleyen.has(row.id);
+        if (degisti || !merged.has(row.id)) merged.set(row.id, row);
+      }
+      for (const [id, row] of bekleyen) {
+        if (!indexName || row.denetim_id === indexValue) merged.set(id, row);
+      }
+      return [...merged.values()];
+    });
+  }
+
+  async function pullDenetimler() {
+    await sunucudanAl('denetimler', 'denetimler', null, null,
+      () => API.selectPaged('denetimler', 'select=*&order=created_at.desc'),
+      (await DB.kvGet('deleted_ids')) || []);
   }
 
   async function pullSaha(denetimId) {
     if (await AVES_DEMO.mu(denetimId)) return; // demo kayıt sunucuda yoktur; yerel kopya korunur
-    const rows = await API.selectPaged('saha_kontrol', `select=*&denetim_id=eq.${denetimId}&order=sira_no.asc,madde_id.asc`);
-    const localRows = await DB.allByIndex('saha', 'byDenetim', denetimId);
-    const pending = await pendingRows('saha_kontrol');
-    // Checklist satırı ürün kararı gereği silinmez. Sunucudan eksik sayfa gelmesi,
-    // cihazdaki sağlam snapshot'ın silinmesine yol açamaz.
-    const merged = new Map(localRows.map(r => [r.id, r]));
-    for (const row of rows) merged.set(row.id, row);
-    for (const [id,row] of pending) if (row.denetim_id === denetimId) merged.set(id,row);
-    await DB.replaceByIndex('saha', 'byDenetim', denetimId, [...merged.values()]);
+    // Checklist satırı ürün kararı gereği silinmez; eksik sayfa cihazdaki snapshot'ı silemez.
+    await sunucudanAl('saha', 'saha_kontrol', 'byDenetim', denetimId,
+      () => API.selectPaged('saha_kontrol', `select=*&denetim_id=eq.${denetimId}&order=sira_no.asc,madde_id.asc`));
   }
 
   async function pullGecmis(denetimId) {
@@ -676,6 +698,99 @@ const Sync = (() => {
   async function denetimSyncOzeti(denetimId) {
     const items = (await DB.outboxAll()).filter(it => it.inspection_id === denetimId);
     return { items, ...outboxOzeti(items) };
+  }
+
+  // Çakışan bir denetimi kullanıcının seçimiyle çözer. 'cihaz': bu cihazda değiştirilen alanlar sunucudaki güncel
+  // kaydın üstüne işlenir, dokunulmayan alanlar sunucudan alınır. 'sunucu': cihazdaki bekleyen değişiklik bırakılır
+  // (çağıran önce yedek indirir).
+  const SAYISAL_ALANLAR = ['beyan_yuku_kg', 'kapasite_kisi', 'beyan_hizi_ms', 'durak_sayisi', 'bina_asansor_sayisi',
+    'asansor_seri_no', 'denetim_adresi', 'asansor_kimlik_no', 'dosya_no'];
+
+  async function cakismayiCoz(denetimId, secim) {
+    const kalemler = (await DB.outboxAll()).filter(i => i.inspection_id === denetimId &&
+      ['denetimler', 'saha_kontrol'].includes(i.table) && i.op !== 'delete').sort((a, b) => a.seq - b.seq);
+    const enc = encodeURIComponent(denetimId);
+    const sunucu = (await API.select('denetimler', `select=*&id=eq.${enc}&limit=1`))[0];
+    const yerel = await DB.get('denetimler', denetimId);
+    const kosullu = kalemler.filter(i => i.conditional_update);
+    let durumBirakildi = false;
+
+    if (secim === 'sunucu') {
+      if (!sunucu) throw new Error('Kayıt sunucuda bulunamadı; cihazdaki veri korundu');
+      for (const item of kalemler) await DB.outboxDel(item.seq);
+      await DB.put('denetimler', sunucu);
+      await pullSaha(denetimId);
+    } else if (kosullu.length && sunucu && yerel) {
+      // Temel: ilk bekleyen değişiklikten önce cihazın gördüğü değerler.
+      const gecmis = await DB.allByIndex('gecmis', 'byDenetim', denetimId);
+      const ilk = kosullu.find(i => i.history_event_ids?.length);
+      const temel = gecmis.find(e => ilk?.history_event_ids.includes(e.id))?.onceki_deger;
+      const degerler = kayit => kayit?.denetim_form_kayitlari?.forms?.FR65?.values || {};
+      const taban = degerler(temel), benim = degerler(yerel), birlesik = { ...degerler(sunucu) };
+      for (const [alan, deger] of Object.entries(benim)) {
+        if (!temel || stableStringify(deger) !== stableStringify(taban[alan] ?? null)) birlesik[alan] = deger;
+      }
+      const form = yerel.denetim_form_kayitlari;
+      const kayit = AVES_FR65_SAHA_TOOLS.mergeCapture(sunucu.denetim_form_kayitlari,
+        { ...form, forms: { ...form.forms, FR65: { ...form.forms.FR65, values: birlesik } } });
+      const satir = { ...sunucu, denetim_form_kayitlari: kayit,
+        teknik_dosya_kayitlari: AVES_FR65_SAHA_TOOLS.mergeTechnicalRecord(sunucu.teknik_dosya_kayitlari, yerel.teknik_dosya_kayitlari, kayit),
+        updated_at: new Date().toISOString() };
+      const alanlar = ['denetim_form_kayitlari', 'teknik_dosya_kayitlari', 'updated_at'];
+      const gonderilenAlanlar = new Set(kosullu.flatMap(i => i.conditional_update.fields || []));
+      for (const alan of SAYISAL_ALANLAR) {
+        if (gonderilenAlanlar.has(alan) && yerel[alan] != null && yerel[alan] !== '') { satir[alan] = yerel[alan]; alanlar.push(alan); }
+      }
+      durumBirakildi = (yerel.denetim_durumu || '') !== (sunucu.denetim_durumu || '');
+      // Önce yeni işlem yazılır, sonra eskiler silinir: yarıda kalırsa hiçbir giriş kaybolmaz.
+      // Geçmişteki "önceki değer" sunucudaki kayıttır; yeni bir çakışmada karşılaştırma ona göre yapılır.
+      await localWrite('denetimler', satir, 'denetimler', { onceki: sunucu, conditional_update: { expected_updated_at: sunucu.updated_at, fields: alanlar } });
+      for (const item of kalemler) await DB.outboxDel(item.seq);
+    } else {
+      for (const item of kalemler) {
+        if (item.sync_status !== 'conflict') continue;
+        item.sync_status = 'retry';
+        item.last_error_code = null;
+        item.last_error_message = null;
+        await DB.outboxPut(item);
+      }
+    }
+    if (!(await DB.outboxAll()).some(i => i.sync_status === 'conflict') && (await DB.kvGet('sync_warning'))?.kind === 'conflict') {
+      await DB.kvDel('sync_warning');
+    }
+    await updatePill();
+    return { durumBirakildi };
+  }
+
+  // Telefon devralınırken: diğer telefonda daha sonra verilmiş bir cevabın üzerine sessizce yazılmaz.
+  async function devralmaCakismalariniAyir() {
+    const alanlar = ['durum', 'aciklama', 'olcum_degerleri', 'bulgu_secenegi', 'diger_bulgu'];
+    const kalemler = (await DB.outboxAll()).filter(i => i.table === 'saha_kontrol' && i.op !== 'delete' &&
+      (!i.sync_status || BEKLEYEN_DURUMLAR.includes(i.sync_status)));
+    const sunucular = new Map();
+    let n = 0;
+    for (const item of kalemler) {
+      if (!sunucular.has(item.inspection_id)) {
+        const rows = await API.selectPaged('saha_kontrol',
+          `select=id,${alanlar.join(',')},updated_at&denetim_id=eq.${encodeURIComponent(item.inspection_id)}&order=id.asc`);
+        sunucular.set(item.inspection_id, new Map(rows.map(r => [r.id, r])));
+      }
+      const yazildi = Date.parse(item.created_at || '') || 0;
+      const eskiKaldi = (item.rows || []).some(row => {
+        const uzak = sunucular.get(item.inspection_id).get(row.id);
+        return uzak && (Date.parse(uzak.updated_at || '') || 0) > yazildi &&
+          alanlar.some(a => stableStringify(row[a] ?? null) !== stableStringify(uzak[a] ?? null));
+      });
+      if (!eskiKaldi) continue;
+      item.sync_status = 'conflict';
+      item.last_error_code = 409;
+      item.last_error_message = 'Bu cevap diğer telefonda daha sonra değiştirilmiş.';
+      await DB.outboxPut(item);
+      n++;
+    }
+    if (n) await DB.kvSet('sync_warning', { kind: 'conflict', ts: Date.now(),
+      message: 'Bazı cevaplar diğer telefonda daha sonra değiştirilmiş. Hangisinin kalacağını seçin.' });
+    return n;
   }
 
   // Senkron Merkezi — tüm denetimlerin bekleyen/hata/çakışma durumu tek panelde,
@@ -785,6 +900,12 @@ const Sync = (() => {
         `${md ? '<select data-sync-md aria-label="Makine dairesi tipi"><option value="">Makine dairesi seçin…</option><option value="MR">MR</option><option value="MRL">MRL</option></select> ' : ''}` +
         `<button class="btn btn-ghost" data-sync-duzelt="${escSync(id)}">${md ? 'Düzelt ve gönder' : 'Yeniden dene'}</button></div>`;
     }).join('')}</div>` : '';
+    const cakisanIdler = [...new Set(items.filter(it => it.sync_status === 'conflict').map(it => it.inspection_id).filter(Boolean))];
+    const cakismaHtml = cakisanIdler.length ? `<div class="sync-review-list">${cakisanIdler.map(id =>
+      `<div class="sync-review-row is-conflict" data-sync-cakisma="${escSync(id)}"><b>${escSync(adOf(id))}</b>` +
+      '<small>Bu kayıt başka bir cihazda da değişmiş. Hangisi geçerli olsun?</small>' +
+      `<button class="btn btn-primary" data-cakisma-cihaz="${escSync(id)}">Bu cihazdakini gönder</button> ` +
+      `<button class="btn btn-ghost" data-cakisma-sunucu="${escSync(id)}">Sunucudakini kullan</button></div>`).join('')}</div>` : '';
     const yetkiKalemleri = items.filter(it => it.sync_status === 'forbidden');
     const cakismaVar = items.some(it => it.sync_status === 'conflict');
 
@@ -796,13 +917,14 @@ const Sync = (() => {
       <div class="photo-help">${warning ? escSync(warning.message) + ' ' : ''}Hiçbir saha cevabı silinmedi; cihazda korunuyor. Bağlantı geldikçe bekleyen işlemler, fotoğraflar ve teknik PDF dosyaları otomatik gönderilir.</div>
       <div class="sync-review-list">${satirlar}</div>
       ${reddedilenHtml}
+      ${cakismaHtml}
       <div class="print-actions">
         <button class="btn btn-primary" id="syncCenterNow">Şimdi senkronize et</button>
         ${yetkiKalemleri.length ? '<button class="btn btn-ghost" id="syncRetryForbidden">Yetki kayıtlarını yeniden dene</button>' : ''}
         <button class="btn btn-ghost" id="syncTanilama">Tanılama bilgisini paylaş</button>
         <button class="btn btn-ghost" id="syncReviewClose">Kapat</button>
       </div>
-      ${cakismaVar ? '<p class="photo-help" style="margin-top:10px">Çakışma kayıtları otomatik gönderilmez; başka cihazdaki değişikliği ezmemek için korunur. Karşılaştırma akışı ayrı geliştirmede eklenecek.</p>' : ''}
+      ${cakismaVar ? '<p class="photo-help" style="margin-top:10px">Çakışma kayıtları siz seçmeden gönderilmez. “Bu cihazdakini gönder” yalnız burada değiştirdiğiniz alanları sunucuya işler.</p>' : ''}
     </div>`;
     document.body.appendChild(ov);
     const close = () => ov.remove();
@@ -836,6 +958,28 @@ const Sync = (() => {
       const ok = await full();
       toast(await sonucMesaji(ok));
       await updatePill();
+    }; });
+
+    ov.querySelectorAll('[data-cakisma-cihaz], [data-cakisma-sunucu]').forEach(btn => { btn.onclick = async () => {
+      if (!navigator.onLine) { toast('Çevrimdışısınız — bağlantı gelince yeniden deneyin'); return; }
+      const secim = btn.dataset.cakismaCihaz ? 'cihaz' : 'sunucu';
+      const id = btn.dataset.cakismaCihaz || btn.dataset.cakismaSunucu;
+      if (!confirm(secim === 'cihaz'
+        ? 'Bu cihazda değiştirdiğiniz alanlar sunucudakinin üzerine yazılacak. Devam edilsin mi?'
+        : 'Bu cihazdaki gönderilmemiş değişiklik bırakılacak; önce yedeği indirilecek. Devam edilsin mi?')) return;
+      btn.disabled = true;
+      try {
+        if (secim === 'sunucu' && !await yedekIndir([id])) { btn.disabled = false; return; }
+        const { durumBirakildi } = await cakismayiCoz(id, secim);
+        close();
+        const ok = await full();
+        toast(durumBirakildi ? 'Veriler birleştirildi. Tamamlandı işaretini yeniden verin.' : await sonucMesaji(ok), 6000);
+        if (UI.currentDenetimId === id) await renderDenetim();
+      } catch (error) {
+        console.warn('Çakışma çözülemedi', error.message);
+        toast(error.message || 'Çakışma çözülemedi; cihazdaki veri korundu');
+        btn.disabled = false;
+      }
     }; });
 
     const btnRetry = ov.querySelector('#syncRetryForbidden');
@@ -920,6 +1064,6 @@ const Sync = (() => {
     updatePill();
   }
 
-  return { full, manual, reviewWarning, syncCenter, denetimSyncOzeti, start, updatePill, pullSaha, pullGecmis, pullKutuphane, pushOutbox, schedulePush, sunucuBolumSurumleri, durumBildir, reddedileniDuzelt, sonucMesaji, guvenceBariCiz, dogrula, tamamlamaGuvencesi, bekleyenFotoSayisi };
+  return { full, manual, reviewWarning, syncCenter, denetimSyncOzeti, start, updatePill, pullSaha, pullGecmis, pullKutuphane, pushOutbox, schedulePush, sunucuBolumSurumleri, durumBildir, reddedileniDuzelt, sonucMesaji, guvenceBariCiz, dogrula, tamamlamaGuvencesi, bekleyenFotoSayisi, devralmaCakismalariniAyir };
 })();
 

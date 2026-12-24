@@ -1,5 +1,6 @@
 // AVES Saha — uygulama kabuğunu çevrimdışı kullanım için önbelleğe alır
 const CACHE = 'aves-saha-r15d-rc3229';
+const SURUM = 'R15D-RC3.22.9'; // index.html başlığındaki sürümle aynı olmalı
 const ASSETS = [
   './', './index.html', './section-mapping.js', './kapanis-guven-ozeti.js', './veri-guvence.js', './demo.js', './teknik-dosya-formlari.js', './denetim-form-setleri.js', './form-draft-journal.js', './fr65-saha-tools.js', './yedek-geri-yukle.js', './tanilama.js', './deger-kontrol.js', './fr65-docx.js', './cihaz-durumu.js', './fr65-cikti.js', './fr65-sema.js', './config.js', './native-journal.js', './db.js', './api.js', './profil.js', './senkron.js', './yerel-yazma.js', './teknik-pdf.js', './ui-durum.js', './ui-foto.js', './ui-yonetim.js', './ui-kayit.js', './ui-liste.js', './ui-yeni.js', './ui-fr65.js', './ui-denetim.js', './ui-taslak.js', './ui-form.js', './ui-madde.js', './ui-kapanis.js', './ui-erisim.js', './ui-son.js', './baslat.js', './manifest.json', './logo.png', './aves-logo-white.png',
   './fonts/Inter-latin-ext.woff2', './fonts/Inter-latin.woff2',
@@ -53,14 +54,18 @@ self.addEventListener('activate', (e) => {
 const GEZINME_SURE_SINIRI_MS = 3000;
 
 async function sayfayiGetir(request) {
-  const agdan = fetch(request).then(resp => {
-    if (resp.ok) {
-      const kopya = resp.clone();
-      caches.open(CACHE).then(c => c.put('./index.html', kopya));
-    }
+  const yol = new URL(request.url).pathname;
+  // Kurtarma sayfası gibi diğer belgeler ana sayfanın kopyasına dokunmaz.
+  if (yol !== '/' && yol !== '/index.html') return fetch(request).catch(async () => (await caches.match(request)) || caches.match('./index.html'));
+  const yerel = await caches.match('./index.html');
+  const agdan = fetch(request).then(async resp => {
+    if (!resp.ok) return resp;
+    // Yeni yayının sayfası eski betiklerle açılmaz: yeni sürüm "Şimdi güncelle" ile bütün olarak gelir.
+    if (yerel && !(await resp.clone().text()).includes(`${SURUM}</b>`)) return yerel.clone();
+    const kopya = resp.clone();
+    caches.open(CACHE).then(c => c.put('./index.html', kopya));
     return resp;
   });
-  const yerel = await caches.match('./index.html');
   if (!yerel) return agdan;
   let sayac;
   const sure = new Promise(resolve => { sayac = setTimeout(() => resolve(yerel), GEZINME_SURE_SINIRI_MS); });

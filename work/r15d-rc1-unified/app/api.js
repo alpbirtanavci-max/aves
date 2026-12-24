@@ -69,6 +69,9 @@ const API = (() => {
   async function anahtariYenile() {
     const eski = session;
     try {
+      // Başka bir sekme oturumu yenilemiş olabilir; eski anahtarı yeniden kullanmak tüm oturumu iptal ettirir.
+      const sakli = await DB.kvGet('session');
+      if (sakli && sakli.email === eski.email && sakli.refresh_token && sakli.refresh_token !== eski.refresh_token) { session = sakli; return true; }
       const resp = await sureliFetch(CONFIG.url + '/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
         headers: { 'apikey': CONFIG.key, 'Content-Type': 'application/json' },

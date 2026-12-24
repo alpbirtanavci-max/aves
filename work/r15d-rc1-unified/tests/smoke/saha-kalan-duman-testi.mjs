@@ -1,0 +1,279 @@
+// AVES duman testi: veri kaybı riskleri (sunucudan çekme, depolama, silme, yedek, çakışma, telefon devralma).
+// Hazırlayan: Alpbirtan Avcı
+import assert from 'node:assert/strict';
+import { startApp, launch, newSession, createReporter, isWebkit, SUPABASE_ORIGIN } from './harness.mjs';
+
+const persona = { email: 'yonetici@test.local', ad_soyad: 'Test Yönetici', aktif: true, rol: 'yonetici' };
+const bekle = ms => new Promise(r => setTimeout(r, ms));
+
+async function until(check, message, ms = isWebkit() ? 40000 : 12000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try { const v = await check(); if (v) return v; } catch { /* yeniden dene */ }
+    await bekle(150);
+  }
+  assert.fail(message);
+}
+
+const report = createReporter();
+const app = await startApp();
+const browser = await launch();
+try {
+  const s = await newSession(browser, app.url, persona);
+  const p = s.page;
+  const sunucu = s.fake.tables.denetimler;
+  p.on('dialog', d => d.accept().catch(() => {}));
+  await p.waitForSelector('#lgEmail');
+  await p.fill('#lgEmail', persona.email);
+  await p.fill('#lgPass', 'yalniz-sahte-sunucu');
+  await p.click('#lgBtn');
+  await p.waitForSelector('#btnYeni', { timeout: 60000 });
+
+  await p.click('#btnYeni');
+  await p.fill('#fMusteri', 'Kalan A.Ş.');
+  await p.fill('#fFirmaAdres', 'Adres 1');
+  await p.click('#sModul [data-v="E"]');
+  await p.click('#sCaptureTahrik [data-v="Elektrikli"]');
+  await p.click('#sCaptureMD [data-v="MR"]');
+  for (const [id, v] of [['#fCaptureYuk', '630'], ['#fCaptureKapasite', '8'], ['#fCaptureHiz', '1'], ['#fCaptureDurak', '6']]) await p.fill(id, v);
+  await p.click('#fKaydet');
+  await p.click('#fr65Start', { timeout: 15000 });
+  await p.waitForSelector('#fr65Back');
+  const id = await p.evaluate(() => currentDenetimId);
+  const temizle = () => p.evaluate(() => document.querySelectorAll('.overlay').forEach(o => o.remove()));
+  const bosalt = () => until(async () => { await p.evaluate(() => Sync.full()); return (await p.evaluate(() => DB.outboxCount())) === 0; }, 'kuyruk boşalmadı', 30000);
+  await bosalt();
+  const alanlar = await p.evaluate(() => [...document.querySelectorAll('[data-fr65-capture-key]')]
+    .filter(a => !a.closest('[hidden]') && a.querySelector('input[type="number"][data-fr65-capture-prop="field_value"]'))
+    .slice(0, 3).map(a => a.dataset.fr65CaptureKey));
+  const yaz = (key, deger) => p.evaluate(({ key, deger }) => {
+    const input = document.querySelector(`[data-fr65-capture-key="${key}"] input[data-fr65-capture-prop="field_value"]`);
+    input.value = deger;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, { key, deger });
+  const yerelDegerler = () => p.evaluate(async id => (await DB.get('denetimler', id)).denetim_form_kayitlari?.forms?.FR65?.values || {}, id);
+  const sunucuDegerleri = () => sunucu.find(r => r.id === id).denetim_form_kayitlari?.forms?.FR65?.values || {};
+  const kaydet = async (key, deger) => {
+    await yaz(key, deger);
+    await until(async () => (await yerelDegerler())[key]?.field_value === deger, `${deger} cihaza kaydedilmedi`);
+  };
+  // Başka cihazın aynı kayda yazması.
+  const baskaCihazYazsin = (key, deger) => {
+    const row = sunucu.find(r => r.id === id);
+    const kayit = JSON.parse(JSON.stringify(row.denetim_form_kayitlari));
+    kayit.forms.FR65.values[key] = { field_value: deger };
+    Object.assign(row, { denetim_form_kayitlari: kayit, updated_at: new Date(Date.now() + 1000).toISOString() });
+  };
+  const cakismaOlustur = async (benim, onun) => {
+    await temizle();
+    await s.context.setOffline(true);
+    await kaydet(alanlar[0], benim);
+    baskaCihazYazsin(alanlar[1], onun);
+    await s.context.setOffline(false);
+    await until(async () => { await p.evaluate(() => Sync.pushOutbox()); return p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')); }, 'çakışma oluşmadı');
+  };
+
+  await report.step('sunucudan çekme, çekme sürerken cihazda değişip gönderilen kaydın üstüne eski halini yazmaz', async () => {
+    const desen = SUPABASE_ORIGIN + '/rest/v1/denetimler*';
+    let tutuldu = false;
+    await s.context.route(desen, async route => {
+      const r = route.request();
+      if (!tutuldu && r.method() === 'GET' && r.url().includes('order=created_at')) {
+        tutuldu = true;
+        const eski = JSON.stringify(sunucu);
+        await bekle(2500);
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: eski });
+      }
+      return route.fallback();
+    });
+    const cekme = p.evaluate(() => Sync.full());
+    await until(() => tutuldu, 'çekme isteği gelmedi');
+    await p.fill('#fr65Adres', 'Çekme sırasında yazılan adres');
+    await p.locator('#fr65Adres').blur();
+    await until(() => sunucu.find(r => r.id === id).denetim_adresi === 'Çekme sırasında yazılan adres', 'adres gönderilmedi');
+    await cekme;
+    await s.context.unroute(desen);
+    assert.equal(await p.evaluate(async id => (await DB.get('denetimler', id)).denetim_adresi, id), 'Çekme sırasında yazılan adres');
+    await bosalt();
+  });
+
+  await report.step('telefonda yer yoksa kayıt "kaydedildi" sayılmaz', async () => {
+    const sonuc = await p.evaluate(async id => {
+      const asil = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...a) {
+        const istek = asil.apply(this, a);
+        if (this.name === 'fotograflar') istek.addEventListener('success', () => this.transaction.abort());
+        return istek;
+      };
+      try { await DB.put('fotograflar', { id: 'dolu-1', denetim_id: id, sync_status: 'pending' }); return 'kaydedildi'; }
+      catch { return 'hata'; }
+      finally { IDBObjectStore.prototype.put = asil; }
+    }, id);
+    assert.equal(sonuc, 'hata');
+  });
+
+  await report.step('telefon devralınıp "bu cihazdakini gönder" denince iki telefonun girişleri de sunucuda kalır', async () => {
+    await kaydet(alanlar[0], '10');
+    await bosalt();
+    await cakismaOlustur('11', '22');
+    await p.evaluate(() => Sync.syncCenter());
+    await p.click('[data-cakisma-cihaz]');
+    await until(() => sunucuDegerleri()[alanlar[0]]?.field_value === '11' && sunucuDegerleri()[alanlar[1]]?.field_value === '22',
+      'birleştirme sunucuya gitmedi: ' + JSON.stringify(sunucuDegerleri()));
+    await bosalt();
+    assert.equal((await yerelDegerler())[alanlar[1]]?.field_value, '22', 'diğer telefonun girişi cihaza gelmedi');
+  });
+
+  await report.step('"sunucudakini kullan" denince önce yedek iner, sonra cihaz sunucuyla aynı olur', async () => {
+    await p.reload();
+    await p.waitForSelector('#btnYeni', { timeout: 60000 });
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    await cakismaOlustur('33', '44');
+    await p.evaluate(() => Sync.syncCenter());
+    const [indirme] = await Promise.all([p.waitForEvent('download'), p.click('[data-cakisma-sunucu]')]);
+    assert.match(indirme.suggestedFilename(), /yedek\.json$/);
+    await bosalt();
+    const yerel = await yerelDegerler();
+    assert.equal(yerel[alanlar[1]]?.field_value, '44');
+    assert.equal(yerel[alanlar[0]]?.field_value, sunucuDegerleri()[alanlar[0]]?.field_value);
+    assert.equal(await p.evaluate(async () => (await DB.kvGet('sync_warning')) || null), null, 'uyarı temizlenmedi');
+  });
+
+  await report.step('yedek indirilemezse (paylaşım iptali) "sunucudakini kullan" cihazdaki değişikliği bırakmaz', async () => {
+    await cakismaOlustur('55', '66');
+    await p.evaluate(() => { window.__indir = dosyaIndir; dosyaIndir = async () => { throw new DOMException('vazgeçildi', 'AbortError'); }; });
+    await p.evaluate(() => Sync.syncCenter());
+    await p.click('[data-cakisma-sunucu]');
+    await bekle(1500);
+    await p.evaluate(() => { dosyaIndir = window.__indir; });
+    assert.equal((await yerelDegerler())[alanlar[0]]?.field_value, '55', 'yedek inmeden cihazdaki değer bırakıldı');
+    assert.ok(await p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')), 'bekleyen değişiklik kuyruktan silindi');
+    await temizle();
+  });
+
+  await report.step('"bu cihazdakini gönder" yazılamazsa bekleyen değişiklik kaybolmaz', async () => {
+    await p.evaluate(() => Sync.syncCenter());
+    await p.evaluate(() => { window.__yaz = DB.putAllWithOutbox; DB.putAllWithOutbox = async () => { throw new Error('depolama dolu'); }; });
+    await p.click('[data-cakisma-cihaz]');
+    await bekle(1500);
+    await p.evaluate(() => { DB.putAllWithOutbox = window.__yaz; });
+    assert.equal((await yerelDegerler())[alanlar[0]]?.field_value, '55', 'cihazdaki değer kayboldu');
+    assert.ok(await p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')), 'bekleyen değişiklik kuyruktan silindi');
+    await temizle();
+    await p.evaluate(() => Sync.syncCenter());
+    await p.click('[data-cakisma-cihaz]');
+    await until(async () => {
+      await p.evaluate(() => Sync.full()); // o an süren bir gönderim varsa sonraki eşitleme alır
+      return sunucuDegerleri()[alanlar[0]]?.field_value === '55' && sunucuDegerleri()[alanlar[1]]?.field_value === '66';
+    }, 'ikinci denemede gitmedi', 30000);
+    await bosalt();
+  });
+
+  await report.step('yedek, gönderilmemiş teknik PDF dosyasını da içerir ve geri yükler', async () => {
+    const sonuc = await p.evaluate(async id => {
+      await DB.put('teknik_pdf', { denetim_id: id, file_name: 'dosya.pdf', sync_status: 'pending', blob: new Blob(['%PDF-1.4 deneme'], { type: 'application/pdf' }) });
+      const paket = await yedekPaketiOlustur([id]);
+      const d = await DB.get('denetimler', id);
+      await DB.deleteInspectionLocal(id);
+      await yedekGeriYukle(paket, [id]);
+      const geri = await DB.get('teknik_pdf', id);
+      const metin = geri?.blob ? await geri.blob.text() : null;
+      await DB.del('teknik_pdf', id);
+      await DB.put('denetimler', d);
+      for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq);
+      return metin;
+    }, id);
+    assert.equal(sonuc, '%PDF-1.4 deneme');
+  });
+
+  await report.step('Modül G denetimi gönderilmemiş kayıt varken listeden silinmez', async () => {
+    const g = '66666666-6666-4666-8666-666666666666';
+    await p.evaluate(async ({ g, email }) => {
+      const row = { id: g, musteri_unvani: 'G A.Ş.', asansor_seri_no: 'G1', olusturan_email: email, modul: 'Modül G', ana_standart: '81-20',
+        denetim_durumu: 'Devam Ediyor', makine_dairesi_tipi: 'MR', tahrik_tipi: 'Elektrikli' };
+      await DB.put('denetimler', row);
+      await DB.outboxAdd({ operation_id: crypto.randomUUID(), user_id: email, device_id: 'test', inspection_id: g, entity_type: 'denetimler',
+        operation_type: 'upsert', table: 'denetimler', rows: [row], created_at: new Date().toISOString(), ts: Date.now(), attempt_count: 1, sync_status: 'rejected' });
+      await showDenetim(g);
+    }, { g, email: persona.email });
+    await temizle();
+    await p.click('#btnSil');
+    await bekle(800);
+    assert.equal(await p.evaluate(g => DB.get('denetimler', g).then(Boolean), g), true, 'gönderilmemiş kayıtlı denetim silindi');
+    await p.evaluate(async g => { await DB.del('denetimler', g); for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq); await showList(); }, g);
+  });
+
+  // Playwright WebKit geçici profilde IndexedDB'ye Blob yazamadığı için galeri adımı yalnız Chromium'da koşar.
+  if (!isWebkit()) await report.step('galeriden seçilen dosyalardan biri bozuksa diğerleri yine kaydedilir', async () => {
+    const g = '77777777-7777-4777-8777-777777777777';
+    await p.evaluate(async ({ g, email }) => {
+      await DB.put('denetimler', { id: g, musteri_unvani: 'Foto A.Ş.', asansor_seri_no: 'F1', olusturan_email: email, modul: 'Modül G', ana_standart: '81-20',
+        denetim_durumu: 'Devam Ediyor', makine_dairesi_tipi: 'MR', tahrik_tipi: 'Elektrikli' });
+      await showDenetim(g);
+    }, { g, email: persona.email });
+    await temizle();
+    await p.click('#btnFotograflar');
+    const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 8; c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    await p.locator('.photo-add input[type=file]').first().setInputFiles([
+      { name: 'bozuk.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('resim degil') },
+      { name: 'saglam.png', mimeType: 'image/png', buffer: png },
+    ]);
+    await until(async () => (await p.evaluate(async g => (await DB.allByIndex('fotograflar', 'byDenetim', g)).length, g)) === 1, 'sağlam fotoğraf kaydedilmedi');
+    await until(async () => /1 fotoğraf kaydedilemedi/.test(await p.evaluate(() => document.getElementById('toast').textContent)), 'kullanıcıya söylenmedi');
+    await p.evaluate(async g => { document.querySelector('.overlay')?.remove(); await DB.deleteInspectionLocal(g); for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq); await showList(); }, g);
+  });
+
+  await report.step('telefon devralınırken diğer telefonda sonradan verilen Modül G cevabının üzerine yazılmaz', async () => {
+    const g = '88888888-8888-4888-8888-888888888888', m = '99999999-9999-4999-8999-999999999999';
+    sunucu.push({ id: g, musteri_unvani: 'Devir A.Ş.', olusturan_email: persona.email, modul: 'Modül G', denetim_durumu: 'Devam Ediyor', makine_dairesi_tipi: 'MR', updated_at: new Date().toISOString() });
+    s.fake.tables.saha_kontrol.push({ id: m, denetim_id: g, madde_id: 'M1', durum: 'Olumsuz bulgu', updated_at: new Date(Date.now() + 60000).toISOString() });
+    await p.evaluate(async ({ g, m, email }) => {
+      await DB.outboxAdd({ operation_id: crypto.randomUUID(), user_id: email, device_id: 'test', inspection_id: g, entity_type: 'saha_kontrol',
+        operation_type: 'upsert', table: 'saha_kontrol', rows: [{ id: m, denetim_id: g, madde_id: 'M1', durum: 'Kontrol tamamlandı' }],
+        created_at: new Date().toISOString(), ts: Date.now(), attempt_count: 0, sync_status: 'pending' });
+    }, { g, m, email: persona.email });
+    s.fake.tables.aktif_cihaz.splice(0, s.fake.tables.aktif_cihaz.length, { email: persona.email, cihaz_id: 'baska-telefon' });
+    await p.evaluate(() => cihazKontrol());
+    await temizle();
+    await p.click('#cihazDevam');
+    await until(() => p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')), 'eski cevap çakışma olarak ayrılmadı');
+    await bekle(800);
+    assert.equal(s.fake.tables.saha_kontrol.find(r => r.id === m).durum, 'Olumsuz bulgu', 'diğer telefonun cevabının üzerine yazıldı');
+    await p.evaluate(async () => { for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq); await DB.kvDel('sync_warning'); });
+  });
+
+  await report.step('oturum başka sekmede yenilenmişse eski yenileme anahtarı kullanılmaz', async () => {
+    const onceki = s.fake.log.filter(e => e.path === '/auth/v1/token').length;
+    s.fake.state.jeton = 'yeni-erisim';
+    const sonuc = await p.evaluate(async email => {
+      await DB.kvSet('session', { access_token: 'yeni-erisim', refresh_token: 'yeni-yenileme', email });
+      await API.select('kullanici_profilleri', 'select=email&limit=1');
+      return 'tamam';
+    }, persona.email);
+    s.fake.state.jeton = null;
+    assert.equal(sonuc, 'tamam');
+    assert.equal(s.fake.log.filter(e => e.path === '/auth/v1/token').length, onceki, 'saklı yeni oturum yerine yeniden yenileme istendi');
+  });
+
+  await report.step('başka sekme gönderirken aynı kuyruk ikinci kez gönderilmez', async () => {
+    const sonuc = await p.evaluate(async () => {
+      let birak;
+      const tutuldu = new Promise(r => { navigator.locks.request('aves-gonderim', () => { r(); return new Promise(x => { birak = x; }); }); });
+      await tutuldu;
+      await DB.outboxAdd({ operation_id: crypto.randomUUID(), inspection_id: 'x', table: 'denetimler', rows: [], created_at: new Date().toISOString(), ts: 1, attempt_count: 0, sync_status: 'pending' });
+      await Sync.pushOutbox();
+      const deneme = (await DB.outboxAll()).map(i => i.attempt_count);
+      for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq);
+      birak();
+      return deneme;
+    });
+    assert.deepEqual(sonuc, [0]);
+  });
+
+  await report.step('sayfa hatası yok', async () => {
+    const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource/.test(e));
+    assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600));
+  });
+} finally { await browser.close(); app.close(); }
+process.exit(report.summary() ? 1 : 0);

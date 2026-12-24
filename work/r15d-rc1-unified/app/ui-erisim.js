@@ -169,6 +169,7 @@ async function girisCihaziSahiplen() {
       await cihazDurumunuYaz(true);
       return;
     }
+    if (kayit && kayit.cihaz_id !== await getDeviceId() && bekleyen > 0) await Sync.devralmaCakismalariniAyir();
   } catch { /* sunucu kuralı yoksa ya da bağlantı zayıfsa giriş engellenmez */ }
   await cihaziSahiplen();
 }
@@ -207,6 +208,11 @@ function cihazBandiCiz(pasif) {
     if (!navigator.onLine) { toast('Bunun için internet bağlantısı gerekir'); return; }
     const bekleyen = await bekleyenKayitSayisi();
     if (bekleyen > 0 && !confirm(devralmaUyarisi(bekleyen))) return;
+    // Gönderim açılmadan önce ayrılır. Karşılaştırılamazsa devralınmaz: eski cevap yeninin üzerine yazabilir.
+    if (bekleyen > 0) {
+      try { await Sync.devralmaCakismalariniAyir(); }
+      catch { toast('Sunucuya ulaşılamadı; yeniden deneyin'); return; }
+    }
     if (await cihaziSahiplen()) await Sync.full();
     else toast('Sunucuya ulaşılamadı; yeniden deneyin');
   };

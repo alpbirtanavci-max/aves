@@ -67,8 +67,16 @@ async function yedekPaketiOlustur(idler) {
     const { blob, ...bilgi } = foto;
     fotograflar.push({ ...bilgi, veri_base64: await blobBase64(blob) });
   }
+  // Sunucuya gitmemiş teknik dosya PDF'i başka hiçbir yerde yoktur.
+  const teknikPdf = [];
+  for (const kayit of await DB.all('teknik_pdf')) {
+    if (!gecerli.has(kayit.denetim_id) || kayit.sync_status === 'synced' || !kayit.blob) continue;
+    const { blob, conflict_remote, ...bilgi } = kayit;
+    teknikPdf.push({ ...bilgi, veri_base64: await blobBase64(blob) });
+  }
   const govde = {
     format: 'aves-cihaz-yedek', surum: 1,
+    ...(teknikPdf.length ? { teknik_pdf: teknikPdf } : {}),
     olusturuldu: new Date().toISOString(), uygulama: APP_VERSION,
     olusturan: Profile.email || API.email || null,
     not: 'Yalnız sunucuya henüz gönderilmemiş fotoğraflar bu yedeğe dahildir; gönderilenler sunucudadır.',
@@ -102,6 +110,7 @@ async function yedekIndir(idler, button = null) {
     await yedekDosyasiIndir(ad, paket);
     for (const item of paket.denetimler) await DB.kvSet(`fr65_yedek_${item.id}`, { at: paket.olusturuldu, paket_hash: paket.paket_hash });
     toast(`${paket.denetimler.length} denetimlik yedek hazırlandı`);
+    return true;
   } catch (error) {
     if (!(error && error.name === 'AbortError')) {
       console.error('Yedek oluşturulamadı', error);
@@ -318,6 +327,10 @@ async function yedekGeriYukle(paket, secilenIdler) {
     for (const { veri_base64: veri, ...foto } of (Array.isArray(paket.fotograflar) ? paket.fotograflar : [])) {
       if (foto.denetim_id !== d.id || !foto.id || !veri || await DB.get('fotograflar', foto.id)) continue;
       await DB.put('fotograflar', { ...foto, blob: base64Blob(veri, foto.mime_type), sync_status: 'pending' });
+    }
+    for (const { veri_base64: veri, ...kayitPdf } of (Array.isArray(paket.teknik_pdf) ? paket.teknik_pdf : [])) {
+      if (kayitPdf.denetim_id !== d.id || !veri || await DB.get('teknik_pdf', d.id)) continue;
+      await DB.put('teknik_pdf', { ...kayitPdf, blob: base64Blob(veri, 'application/pdf') });
     }
     if (fr65SahaKaydiMi(d)) await localWrite('denetimler', d, 'denetimler', { insert_only: true });
     else await modulGGeriYukle(paket, d, gonderilecek);

@@ -30,12 +30,13 @@ function kur({ ag, onbellek = true }) {
   };
   vm.createContext(ctx);
   vm.runInContext(kod, ctx);
-  const gez = () => new Promise((resolve, reject) => {
-    dinleyiciler.fetch({ request: { url: 'https://saha.test/', mode: 'navigate', method: 'GET' }, respondWith: p => Promise.resolve(p).then(resolve, reject), waitUntil() {} });
+  const gez = (url = 'https://saha.test/') => new Promise((resolve, reject) => {
+    dinleyiciler.fetch({ request: { url, mode: 'navigate', method: 'GET' }, respondWith: p => Promise.resolve(p).then(resolve, reject), waitUntil() {} });
   });
   return { gez, kayitli, kur: bekle => dinleyiciler.install({ waitUntil: bekle }) };
 }
 
+const AYNI = `<b>${/APP_VERSION = '([^']+)'/.exec(fs.readFileSync(new URL('../app/config.js', import.meta.url), 'utf8'))[1].toUpperCase()}</b>`;
 const sureli = (p, ms = 500) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('cevap yok (takıldı)')), ms))]);
 const senaryolar = [
   ['ağ hiç cevap vermiyor → önbellekten açılır', async () => {
@@ -51,10 +52,22 @@ const senaryolar = [
     assert.equal(await (await sureli(s.gez())).text(), 'ONBELLEK');
   }],
   ['ağ hızlı → güncel sayfa gelir ve önbelleğe yazılır', async () => {
-    const s = kur({ ag: async () => new Response('YENI') });
-    assert.equal(await (await sureli(s.gez())).text(), 'YENI');
+    const s = kur({ ag: async () => new Response(AYNI) });
+    assert.equal(await (await sureli(s.gez())).text(), AYNI);
     await new Promise(r => setTimeout(r, 10));
-    assert.equal(await s.kayitli.get('./index.html').clone().text(), 'YENI');
+    assert.equal(await s.kayitli.get('./index.html').clone().text(), AYNI);
+  }],
+  ['yeni sürüm sayfası eski dosyalarla karıştırılmaz: güncelleme onaylanana kadar eski sayfa açılır', async () => {
+    const s = kur({ ag: async () => new Response('<b>R15D-RC9.9.9</b>') });
+    assert.equal(await (await sureli(s.gez())).text(), 'ONBELLEK');
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(await s.kayitli.get('./index.html').clone().text(), 'ONBELLEK');
+  }],
+  ['güncelleme sayfası ana sayfanın kopyasının üzerine yazılmaz', async () => {
+    const s = kur({ ag: async () => new Response('KURTARMA') });
+    assert.equal(await (await sureli(s.gez('https://saha.test/update.html'))).text(), 'KURTARMA');
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(await s.kayitli.get('./index.html').clone().text(), 'ONBELLEK');
   }],
   ['önbellek boşsa yavaş ağ beklenir', async () => {
     const s = kur({ onbellek: false, ag: () => new Promise(r => setTimeout(() => r(new Response('GEC')), 60)) });
