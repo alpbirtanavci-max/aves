@@ -124,6 +124,23 @@ try {
     assert.equal((await yerelDegerler())[alanlar[1]]?.field_value, '22', 'diğer telefonun girişi cihaza gelmedi');
   });
 
+  await report.step('boş alanları farklı yazılmış aynı değer "bu cihazda değişti" sayılmaz', async () => {
+    await temizle();
+    baskaCihazYazsin(alanlar[1], '5'); // yalnız field_value; ekran kaydedince boş alanlar eklenir
+    await p.evaluate(() => Sync.full());
+    await until(async () => (await yerelDegerler())[alanlar[1]]?.field_value === '5', 'değer cihaza gelmedi');
+    await p.reload();
+    await p.waitForSelector('#btnYeni', { timeout: 60000 });
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    await cakismaOlustur('12', '9');
+    await p.evaluate(() => Sync.syncCenter());
+    await p.click('[data-cakisma-cihaz]');
+    await until(() => sunucuDegerleri()[alanlar[0]]?.field_value === '12', 'cihazdaki değer gitmedi');
+    assert.equal(sunucuDegerleri()[alanlar[1]]?.field_value, '9', 'diğer telefonun değeri eski değerle ezildi');
+    await bosalt();
+  });
+
   await report.step('"sunucudakini kullan" denince önce yedek iner, sonra cihaz sunucuyla aynı olur', async () => {
     await p.reload();
     await p.waitForSelector('#btnYeni', { timeout: 60000 });
@@ -166,7 +183,10 @@ try {
     await until(async () => {
       await p.evaluate(() => Sync.full()); // o an süren bir gönderim varsa sonraki eşitleme alır
       return sunucuDegerleri()[alanlar[0]]?.field_value === '55' && sunucuDegerleri()[alanlar[1]]?.field_value === '66';
-    }, 'ikinci denemede gitmedi', 30000);
+    }, 'ikinci denemede gitmedi', 30000).catch(async e => {
+      e.message += ' ' + JSON.stringify([sunucuDegerleri()[alanlar[0]], sunucuDegerleri()[alanlar[1]], await p.evaluate(async () => (await DB.outboxAll()).map(i => [i.table, i.sync_status, i.attempt_count, i.last_error_message, !!i.conditional_update]))]);
+      throw e;
+    });
     await bosalt();
   });
 
@@ -241,6 +261,108 @@ try {
     await bekle(800);
     assert.equal(s.fake.tables.saha_kontrol.find(r => r.id === m).durum, 'Olumsuz bulgu', 'diğer telefonun cevabının üzerine yazıldı');
     await p.evaluate(async () => { for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq); await DB.kvDel('sync_warning'); });
+  });
+
+  // Modül G: sunucuda iki maddeli kayıt + bu cihazda bekleyen cevaplar.
+  const gKur = async (g, maddeler) => {
+    sunucu.push({ id: g, musteri_unvani: 'G Devir A.Ş.', olusturan_email: persona.email, modul: 'Modül G', denetim_durumu: 'Devam Ediyor', makine_dairesi_tipi: 'MR', updated_at: new Date().toISOString() });
+    for (const m of maddeler) s.fake.tables.saha_kontrol.push({ denetim_id: g, durum: 'Olumsuz bulgu', ...m });
+  };
+  const kuyrugaYaz = (g, m, durum, createdAt, syncStatus = 'pending') => p.evaluate(async ({ g, m, durum, createdAt, syncStatus, email }) => {
+    await DB.outboxAdd({ operation_id: crypto.randomUUID(), user_id: email, device_id: 'test', inspection_id: g, entity_type: 'saha_kontrol',
+      operation_type: 'upsert', table: 'saha_kontrol', rows: [{ id: m, denetim_id: g, madde_id: m, durum }],
+      created_at: createdAt, ts: Date.now(), attempt_count: 0, sync_status: syncStatus });
+  }, { g, m, durum, createdAt, syncStatus, email: persona.email });
+  const sunucuMadde = m => s.fake.tables.saha_kontrol.find(r => r.id === m).durum;
+  const kuyruguSil = () => p.evaluate(async () => { for (const i of await DB.outboxAll()) await DB.outboxDel(i.seq); await DB.kvDel('sync_warning'); });
+  const baskaTelefonAktif = () => s.fake.tables.aktif_cihaz.splice(0, s.fake.tables.aktif_cihaz.length, { email: persona.email, cihaz_id: 'baska-telefon' });
+  const cihaziGeriAl = async () => { await temizle(); await p.evaluate(async () => { await cihaziSahiplen(); }); };
+
+  await report.step('"sunucudakini kullan" çakışmayan bekleyen cevapları silmez', async () => {
+    const g = 'aaaaaaaa-0000-4000-8000-000000000001', m1 = 'aaaaaaaa-0000-4000-8000-000000000011', m2 = 'aaaaaaaa-0000-4000-8000-000000000012';
+    await cihaziGeriAl();
+    await gKur(g, [{ id: m1 }, { id: m2 }]);
+    await kuyruguSil();
+    await p.evaluate(async ({ g, m1, m2, email }) => {
+      await DB.put('denetimler', { id: g, musteri_unvani: 'G Devir A.Ş.', olusturan_email: email, modul: 'Modül G', denetim_durumu: 'Devam Ediyor' });
+      await DB.putAll('saha', [{ id: m1, denetim_id: g, madde_id: m1, durum: 'Kontrol tamamlandı' }, { id: m2, denetim_id: g, madde_id: m2, durum: 'Uygulanmaz' }]);
+    }, { g, m1, m2, email: persona.email });
+    // Çözümden önce hiçbir madde gönderilemesin: bekleyen cevap seçim anında hâlâ kuyrukta olmalı.
+    const desen = SUPABASE_ORIGIN + '/rest/v1/saha_kontrol*';
+    await s.context.route(desen, route => route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback());
+    await kuyrugaYaz(g, m1, 'Kontrol tamamlandı', new Date().toISOString(), 'conflict');
+    await kuyrugaYaz(g, m2, 'Uygulanmaz', new Date().toISOString());
+    await p.evaluate(() => Sync.syncCenter());
+    const [indirme] = await Promise.all([p.waitForEvent('download'), p.click('[data-cakisma-sunucu]')]);
+    assert.ok(indirme);
+    await bekle(1000);
+    await s.context.unroute(desen);
+    await until(async () => { await p.evaluate(() => Sync.full()); return sunucuMadde(m2) === 'Uygulanmaz'; }, 'çakışmayan cevap gönderilmedi');
+    assert.equal(sunucuMadde(m1), 'Olumsuz bulgu', 'bırakılan cevap yine de gönderildi');
+    await kuyruguSil();
+    await temizle();
+  });
+
+  await report.step('"bu cihazdakini gönder" devir notu gibi diğer bekleyen değişiklikleri de gönderir', async () => {
+    await cihaziGeriAl();
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    await kuyruguSil();
+    await bosalt();
+    await s.context.setOffline(true);
+    await kaydet(alanlar[0], '77');
+    await p.evaluate(async id => {
+      const d = await DB.get('denetimler', id);
+      d.devir_notu = 'Kuyu dibi yarın';
+      await localWrite('denetimler', d, 'denetimler');
+    }, id);
+    baskaCihazYazsin(alanlar[1], '88');
+    await s.context.setOffline(false);
+    await until(async () => { await p.evaluate(() => Sync.pushOutbox()); return p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')); }, 'çakışma oluşmadı');
+    await temizle();
+    await p.evaluate(() => Sync.syncCenter());
+    await p.click('[data-cakisma-cihaz]');
+    await until(async () => {
+      await p.evaluate(() => Sync.full());
+      const r = sunucu.find(x => x.id === id);
+      return r.devir_notu === 'Kuyu dibi yarın' && sunucuDegerleri()[alanlar[0]]?.field_value === '77' && sunucuDegerleri()[alanlar[1]]?.field_value === '88';
+    }, 'devir notu ya da cevaplar gitmedi', 30000).catch(async e => {
+      const r = sunucu.find(x => x.id === id);
+      e.message += ' ' + JSON.stringify([r.devir_notu, sunucuDegerleri()[alanlar[0]], sunucuDegerleri()[alanlar[1]], await p.evaluate(async () => (await DB.outboxAll()).map(i => [i.table, i.sync_status, i.last_error_message, !!i.conditional_update, i.rows?.[0]?.devir_notu]))]);
+      throw e;
+    });
+    await bosalt();
+  });
+
+  await report.step('girişte telefon devralınırken karşılaştırma yapılamazsa eski cevap gönderilmez', async () => {
+    const g = 'aaaaaaaa-0000-4000-8000-000000000002', m = 'aaaaaaaa-0000-4000-8000-000000000021';
+    await temizle();
+    await gKur(g, [{ id: m, updated_at: new Date(Date.now() + 60000).toISOString() }]);
+    await kuyrugaYaz(g, m, 'Kontrol tamamlandı', new Date().toISOString());
+    baskaTelefonAktif();
+    const desen = SUPABASE_ORIGIN + '/rest/v1/saha_kontrol*';
+    await s.context.route(desen, route => route.request().method() === 'GET' ? route.abort('internetdisconnected') : route.fallback());
+    await p.evaluate(() => girisCihaziSahiplen());
+    await p.evaluate(() => Sync.pushOutbox());
+    await bekle(800);
+    await s.context.unroute(desen);
+    assert.equal(sunucuMadde(m), 'Olumsuz bulgu', 'diğer telefonun cevabının üzerine yazıldı');
+    assert.equal(s.fake.tables.aktif_cihaz[0].cihaz_id, 'baska-telefon', 'karşılaştırmadan devralındı');
+    await kuyruguSil();
+  });
+
+  await report.step('aynı maddenin eski cevabı sonradan verilenin üzerine yazılmaz', async () => {
+    const g = 'aaaaaaaa-0000-4000-8000-000000000003', m = 'aaaaaaaa-0000-4000-8000-000000000031';
+    await temizle();
+    await gKur(g, [{ id: m, updated_at: new Date(Date.now() - 3600000).toISOString() }]);
+    await kuyrugaYaz(g, m, 'Kontrol tamamlandı', new Date(Date.now() - 7200000).toISOString());
+    await kuyrugaYaz(g, m, 'Uygulanmaz', new Date().toISOString());
+    baskaTelefonAktif();
+    await p.evaluate(() => Sync.devralmaCakismalariniAyir());
+    const kalan = await p.evaluate(async () => (await DB.outboxAll()).filter(i => i.table === 'saha_kontrol').map(i => [i.sync_status, i.rows[0].durum]));
+    assert.deepEqual(kalan, [['pending', 'Uygulanmaz']]);
+    await kuyruguSil();
+    await cihaziGeriAl();
   });
 
   await report.step('oturum başka sekmede yenilenmişse eski yenileme anahtarı kullanılmaz', async () => {

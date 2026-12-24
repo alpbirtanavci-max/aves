@@ -1,5 +1,5 @@
 -- DB senaryo testi — migration 92 (yazma yetkilisinin var olan kaydı göndermesi, 24 saat başlangıcı, anon kapatma).
--- Hazırlayan: Alpbirtan Avcı. Personalar: A mühendis (sahip), T teknik müdür, D ilgisiz. ROLLBACK ile biter.
+-- Hazırlayan: Alpbirtan Avcı. Personalar: A mühendis (sahip), T teknik müdür (B yönetim), C atanan ikinci mühendis, D ilgisiz. ROLLBACK ile biter.
 begin;
 
 create or replace function pg_temp.kimlik() returns trigger language plpgsql as $f$
@@ -9,12 +9,13 @@ begin
   return new;
 end $f$;
 create trigger trg_aves_denetim_kimligi_t92 before insert or update on public.denetimler for each row execute function pg_temp.kimlik();
+-- (C, takip ataması yapılmadan sınanır: aves92 işlevleri atamaya bakmaz.)
 -- Canlıdaki "saha guncelleme" politikasının karşılığı.
 create policy "t92 saha guncelleme" on public.saha_kontrol for update to authenticated
 using (exists (select 1 from public.denetimler d where d.id = saha_kontrol.denetim_id and public.aves_denetim_yazabilir_mi(d.olusturan_email)));
 
 insert into public.kullanici_profilleri (email, ad_soyad, rol, aktif) values
-  ('a92@test.local', 'A', 'muhendis', true), ('t92@test.local', 'T', 'teknik_mudur', true), ('d92@test.local', 'D', 'muhendis', true)
+  ('a92@test.local', 'A', 'muhendis', true), ('t92@test.local', 'T', 'teknik_mudur', true), ('d92@test.local', 'D', 'muhendis', true), ('c92@test.local', 'C', 'muhendis', true)
 on conflict (email) do update set aktif = excluded.aktif, rol = excluded.rol;
 
 insert into public.denetimler (id, musteri_unvani, asansor_seri_no, olusturan_email, ana_standart, denetim_durumu) values
@@ -66,6 +67,12 @@ begin
         on conflict (id) do update set durum = excluded.durum;
   exception when insufficient_privilege then v_hata := true; end;
   if not v_hata then raise exception 'FAIL 2: ilgisiz mühendis yazdı'; end if;
+  -- C: takibe atanmış mühendis. Bu migration ona yeni bir yazma yolu açmaz.
+  perform pg_temp.kim('c92@test.local');
+  if public.aves_yazilabilir_madde_mi('92100000-0000-4000-8000-000000000001', '92000000-0000-4000-8000-000000000001')
+     or public.aves_yazilabilir_denetim_mi('92000000-0000-4000-8000-000000000001') then
+    raise exception 'FAIL 2: atanan ikinci mühendis aves92 ile yazma yetkisi aldı';
+  end if;
   raise notice 'PASS 2: yetki sınırı';
 
   -- 3. 24 saat, tuşa basıldığı andan başlar.

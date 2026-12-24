@@ -162,6 +162,7 @@ async function bekleyenKayitSayisi() {
 const devralmaUyarisi = (n) => `Bu cihazda gönderilmemiş ${n} kayıt var. Gönderilirse diğer cihazda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu cihazda devam et ve gönder.\nİptal: gönderme (kayıtlar bu cihazda kalır).`;
 
 async function girisCihaziSahiplen() {
+  let karsilastirilamadi = false;
   try {
     const kayit = await aktifCihazKaydi();
     const bekleyen = await bekleyenKayitSayisi();
@@ -169,8 +170,12 @@ async function girisCihaziSahiplen() {
       await cihazDurumunuYaz(true);
       return;
     }
-    if (kayit && kayit.cihaz_id !== await getDeviceId() && bekleyen > 0) await Sync.devralmaCakismalariniAyir();
+    if (kayit && kayit.cihaz_id !== await getDeviceId() && bekleyen > 0) {
+      try { await Sync.devralmaCakismalariniAyir(); } catch { karsilastirilamadi = true; }
+    }
   } catch { /* sunucu kuralı yoksa ya da bağlantı zayıfsa giriş engellenmez */ }
+  // Eski cevaplar karşılaştırılmadan gönderilmez: cihaz pasif kalır, "Bu cihazda devam et" ile yeniden denenir.
+  if (karsilastirilamadi) { await cihazDurumunuYaz(true); toast('Sunucuya ulaşılamadı; kayıtlar gönderilmedi'); return; }
   await cihaziSahiplen();
 }
 

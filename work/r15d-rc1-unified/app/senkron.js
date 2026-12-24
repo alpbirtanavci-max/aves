@@ -299,9 +299,12 @@ const Sync = (() => {
     const atlananDenetimler = new Set();
     try {
       await retrySafeFr65Conflicts();
-      const items = (await DB.outboxAll()).filter(item =>
+      const kuyruk = await DB.outboxAll();
+      const items = kuyruk.filter(item =>
         !item.sync_status || ['pending', 'retry', 'sending'].includes(item.sync_status)
       );
+      // Denetim bilgisi çakışmadayken sonraki kayıtları da bekler: tam satır gönderimi diğer cihazın değerlerini ezer.
+      const cakisanKayitlar = new Set(kuyruk.filter(i => i.table === 'denetimler' && i.sync_status === 'conflict').map(i => i.inspection_id));
       // Hesap başka cihazdaysa hiçbir şey gönderilmez; kuyruk olduğu gibi bekler.
       if (items.length && typeof cihazKontrol === 'function' && await cihazKontrol()) return false;
       for (const queued of items) {
@@ -310,6 +313,7 @@ const Sync = (() => {
         const item = await DB.outboxGet(queued.seq);
         if (!item || (item.sync_status && !['pending', 'retry', 'sending'].includes(item.sync_status))) continue;
         if (item.inspection_id && atlananDenetimler.has(item.inspection_id)) continue;
+        if (item.table === 'denetimler' && item.inspection_id && cakisanKayitlar.has(item.inspection_id)) continue;
         try {
           item.sync_status = 'sending';
           item.attempt_count = (item.attempt_count || 0) + 1;
@@ -705,6 +709,34 @@ const Sync = (() => {
   // (çağıran önce yedek indirir).
   const SAYISAL_ALANLAR = ['beyan_yuku_kg', 'kapasite_kisi', 'beyan_hizi_ms', 'durak_sayisi', 'bina_asansor_sayisi',
     'asansor_seri_no', 'denetim_adresi', 'asansor_kimlik_no', 'dosya_no'];
+  const TASINMAYAN_ALAN = /^(id|updated_at|created_at|son_degistiren_|denetim_form_kayitlari|teknik_dosya_kayitlari|denetim_durumu|saha_tamamlandi_at|gozden_gecirme_at|calisma_tamamlandi_at|butunluk_|ilk_tamamlanma_at|duzeltme_)/;
+
+  // Yalnız çakışan kayıt (denetim bilgisi ya da madde) bırakılır; çakışmayan cevaplar kuyrukta kalır.
+  // Bırakılan değişikliklerin geçmiş satırları da gönderilmez. Denetim bilgisi bırakıldıysa true döner.
+  async function cakisaniBirak(denetimId, kalemler) {
+    const denetim = kalemler.some(i => i.table === 'denetimler' && i.sync_status === 'conflict');
+    const maddeler = new Set(kalemler.filter(i => i.table === 'saha_kontrol' && i.sync_status === 'conflict')
+      .flatMap(i => (i.rows || []).map(r => r.id)));
+    const gecmisIdler = new Set();
+    for (const item of kalemler) {
+      const kalan = item.table === 'denetimler'
+        ? (denetim ? [] : item.rows)
+        : (item.rows || []).filter(r => !maddeler.has(r.id));
+      if (kalan.length === (item.rows || []).length) continue;
+      if (kalan.length) { item.rows = kalan; await DB.outboxPut(item); continue; }
+      (item.history_event_ids || []).forEach(id => gecmisIdler.add(id));
+      await DB.outboxDel(item.seq);
+    }
+    if (!gecmisIdler.size) return denetim;
+    for (const item of await DB.outboxAll()) {
+      if (item.inspection_id !== denetimId || item.table !== 'denetim_degisim_gecmisi') continue;
+      const kalan = (item.rows || []).filter(r => !gecmisIdler.has(r.id));
+      if (kalan.length === (item.rows || []).length) continue;
+      if (kalan.length) { item.rows = kalan; await DB.outboxPut(item); }
+      else await DB.outboxDel(item.seq);
+    }
+    return denetim;
+  }
 
   async function cakismayiCoz(denetimId, secim) {
     const kalemler = (await DB.outboxAll()).filter(i => i.inspection_id === denetimId &&
@@ -717,8 +749,7 @@ const Sync = (() => {
 
     if (secim === 'sunucu') {
       if (!sunucu) throw new Error('Kayıt sunucuda bulunamadı; cihazdaki veri korundu');
-      for (const item of kalemler) await DB.outboxDel(item.seq);
-      await DB.put('denetimler', sunucu);
+      if (await cakisaniBirak(denetimId, kalemler)) await DB.put('denetimler', sunucu);
       await pullSaha(denetimId);
     } else if (kosullu.length && sunucu && yerel) {
       // Temel: ilk bekleyen değişiklikten önce cihazın gördüğü değerler.
@@ -727,8 +758,13 @@ const Sync = (() => {
       const temel = gecmis.find(e => ilk?.history_event_ids.includes(e.id))?.onceki_deger;
       const degerler = kayit => kayit?.denetim_form_kayitlari?.forms?.FR65?.values || {};
       const taban = degerler(temel), benim = degerler(yerel), birlesik = { ...degerler(sunucu) };
+      // Boş bırakılmış alt alanlar (not, teknik değer…) değişiklik sayılmaz: aksi halde dokunulmayan değer ezilir.
+      const sade = v => {
+        const dolu = Object.entries(v || {}).filter(([, x]) => x !== '' && x != null && x !== false);
+        return dolu.length ? stableStringify(Object.fromEntries(dolu)) : '';
+      };
       for (const [alan, deger] of Object.entries(benim)) {
-        if (!temel || stableStringify(deger) !== stableStringify(taban[alan] ?? null)) birlesik[alan] = deger;
+        if (!temel || sade(deger) !== sade(taban[alan])) birlesik[alan] = deger;
       }
       const form = yerel.denetim_form_kayitlari;
       const kayit = AVES_FR65_SAHA_TOOLS.mergeCapture(sunucu.denetim_form_kayitlari,
@@ -742,9 +778,20 @@ const Sync = (() => {
         if (gonderilenAlanlar.has(alan) && yerel[alan] != null && yerel[alan] !== '') { satir[alan] = yerel[alan]; alanlar.push(alan); }
       }
       durumBirakildi = (yerel.denetim_durumu || '') !== (sunucu.denetim_durumu || '');
+      // Koşulsuz bekleyen kayıtlardaki diğer alanlar (devir notu, adres, takip ataması…): bu cihazda değiştirildiği
+      // geçmişten bilinen ya da sunucuda boş olan alanlar taşınır. Kapanış durumu taşınmaz (yeniden verilir).
+      const kosulsuz = kalemler.filter(i => i.table === 'denetimler' && !i.conditional_update);
+      const degisen = new Set(gecmis.filter(e => kosulsuz.some(i => i.history_event_ids?.includes(e.id)))
+        .flatMap(e => Object.keys(e.yeni_deger || {}).filter(a => stableStringify(e.yeni_deger[a]) !== stableStringify(e.onceki_deger?.[a] ?? null))));
+      const ek = {};
+      for (const [alan, deger] of kosulsuz.flatMap(i => i.rows || []).flatMap(r => Object.entries(r))) {
+        if (TASINMAYAN_ALAN.test(alan) || deger == null || deger === '') continue;
+        if (degisen.has(alan) || sunucu[alan] == null || sunucu[alan] === '') ek[alan] = deger;
+      }
       // Önce yeni işlem yazılır, sonra eskiler silinir: yarıda kalırsa hiçbir giriş kaybolmaz.
       // Geçmişteki "önceki değer" sunucudaki kayıttır; yeni bir çakışmada karşılaştırma ona göre yapılır.
       await localWrite('denetimler', satir, 'denetimler', { onceki: sunucu, conditional_update: { expected_updated_at: sunucu.updated_at, fields: alanlar } });
+      if (Object.keys(ek).length) await localWrite('denetimler', { ...satir, ...ek }, 'denetimler', { onceki: satir });
       for (const item of kalemler) await DB.outboxDel(item.seq);
     } else {
       for (const item of kalemler) {
@@ -767,9 +814,19 @@ const Sync = (() => {
     const alanlar = ['durum', 'aciklama', 'olcum_degerleri', 'bulgu_secenegi', 'diger_bulgu'];
     const kalemler = (await DB.outboxAll()).filter(i => i.table === 'saha_kontrol' && i.op !== 'delete' &&
       (!i.sync_status || BEKLEYEN_DURUMLAR.includes(i.sync_status)));
+    // Aynı madde sonradan yeniden yanıtlandıysa eski cevap düşer; yoksa sonradan yeninin üzerine yazabilir.
+    const gorulen = new Set();
+    for (const item of [...kalemler].reverse()) {
+      const kalan = (item.rows || []).filter(r => !gorulen.has(r.id));
+      (item.rows || []).forEach(r => gorulen.add(r.id));
+      if (kalan.length === (item.rows || []).length) continue;
+      item.rows = kalan;
+      if (kalan.length) await DB.outboxPut(item);
+      else await DB.outboxDel(item.seq);
+    }
     const sunucular = new Map();
     let n = 0;
-    for (const item of kalemler) {
+    for (const item of kalemler.filter(i => i.rows?.length)) {
       if (!sunucular.has(item.inspection_id)) {
         const rows = await API.selectPaged('saha_kontrol',
           `select=id,${alanlar.join(',')},updated_at&denetim_id=eq.${encodeURIComponent(item.inspection_id)}&order=id.asc`);
