@@ -10,6 +10,9 @@ let currentDenetimId = null;
 let fotografSayilari = new Map();
 let fotografBekleyenSayisi = 0;
 let activeFr65VersionListener = null;
+// Ekran yeniden çizilirken kullanıcı yazdıysa çizimden vazgeçilir (bkz. renderFr65SahaKaydi).
+let editorGirdiSayaci = 0;
+document.addEventListener('input', () => { editorGirdiSayaci++; }, true);
 let activeFr65PdfObjectUrls = [];
 const fr65WriterIds = new Map();
 

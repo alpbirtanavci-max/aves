@@ -156,12 +156,13 @@ async function cihazKontrol() {
 }
 
 async function bekleyenKayitSayisi() {
-  return (await DB.outboxCount()) + (Number(await DB.kvGet('bekleyen_foto_sayi')) || 0);
+  return (await DB.outboxCount()) + (await Sync.bekleyenFotoSayisi());
 }
 
 const devralmaUyarisi = (n) => `Bu cihazda gönderilmemiş ${n} kayıt var. Gönderilirse diğer cihazda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu cihazda devam et ve gönder.\nİptal: gönderme (kayıtlar bu cihazda kalır).`;
 
 async function girisCihaziSahiplen() {
+  let karsilastirilamadi = false;
   try {
     const kayit = await aktifCihazKaydi();
     const bekleyen = await bekleyenKayitSayisi();
@@ -169,7 +170,12 @@ async function girisCihaziSahiplen() {
       await cihazDurumunuYaz(true);
       return;
     }
+    if (kayit && kayit.cihaz_id !== await getDeviceId() && bekleyen > 0) {
+      try { await Sync.devralmaCakismalariniAyir(); } catch { karsilastirilamadi = true; }
+    }
   } catch { /* sunucu kuralı yoksa ya da bağlantı zayıfsa giriş engellenmez */ }
+  // Eski cevaplar karşılaştırılmadan gönderilmez: cihaz pasif kalır, "Bu cihazda devam et" ile yeniden denenir.
+  if (karsilastirilamadi) { await cihazDurumunuYaz(true); toast('Sunucuya ulaşılamadı; kayıtlar gönderilmedi'); return; }
   await cihaziSahiplen();
 }
 
@@ -207,6 +213,11 @@ function cihazBandiCiz(pasif) {
     if (!navigator.onLine) { toast('Bunun için internet bağlantısı gerekir'); return; }
     const bekleyen = await bekleyenKayitSayisi();
     if (bekleyen > 0 && !confirm(devralmaUyarisi(bekleyen))) return;
+    // Gönderim açılmadan önce ayrılır. Karşılaştırılamazsa devralınmaz: eski cevap yeninin üzerine yazabilir.
+    if (bekleyen > 0) {
+      try { await Sync.devralmaCakismalariniAyir(); }
+      catch { toast('Sunucuya ulaşılamadı; yeniden deneyin'); return; }
+    }
     if (await cihaziSahiplen()) await Sync.full();
     else toast('Sunucuya ulaşılamadı; yeniden deneyin');
   };

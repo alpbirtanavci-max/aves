@@ -125,7 +125,9 @@ window.addEventListener('pagehide', flushOnHide);
   try { await ensurePersistentStorage(); } catch {}
   await API.loadSession();
   document.getElementById('btnLogout').onclick = async () => {
-    if (confirm('Çıkış yapılsın mı? (Cihazdaki veriler korunur)')) { await API.logout(); Profile.clear(); document.getElementById('cihazBandi')?.remove(); UI.showLogin(); }
+    // İnternet yokken çıkılırsa yeniden giriş yapılamaz; cihazdaki denetimlere de ulaşılamaz.
+    if (!navigator.onLine) { alert('İnternet yokken çıkış yapılmaz: yeniden giriş yapamazsınız. Bağlantı gelince tekrar deneyin.'); return; }
+    if (confirm('Çıkış yapılsın mı? Cihazdaki veriler korunur, ama yeniden giriş için internet gerekir. Sinyal zayıfsa çıkmayın.')) { await API.logout(); Profile.clear(); document.getElementById('cihazBandi')?.remove(); UI.showLogin(); }
   };
   // Satır içi onclick CSP (script-src 'self') tarafından engellendiği için burada bağlanır.
   document.getElementById('syncPill').onclick = () => Sync.manual();

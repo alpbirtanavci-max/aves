@@ -84,6 +84,34 @@ const DB = (() => {
     return cikis;
   }
   const p = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  // WebKit, yazma yarıda kesildikten sonra listede boş (undefined) eleman döndürebilir.
+  const dolu = async (r) => (await p(r)).filter(Boolean);
+  // Yazma ancak işlem (transaction) tamamlanınca "oldu" sayılır: depolama dolunca istek başarılı görünüp işlem iptal edilebilir.
+  const yazildi = (istek) => new Promise((res, rej) => {
+    const t = istek.transaction;
+    t.oncomplete = () => res(istek.result);
+    t.onerror = t.onabort = () => rej(t.error || istek.error || new Error('Cihaza yazılamadı; depolama dolmuş olabilir'));
+  });
+  // Okuma ve yazma tek işlemde: arada kullanıcının kaydettiği hiçbir şey eski bir kopyayla ezilmez.
+  // karar(yerelSatirlar, kuyruk) -> saklanacak satırların tamamı (index verilmişse yalnız o denetimin satırları).
+  function birlestir(store, indexName, indexValue, karar) {
+    return new Promise((res, rej) => {
+      const t = db.transaction([store, 'outbox'], 'readwrite');
+      const s = t.objectStore(store);
+      const oku = indexName ? s.index(indexName).getAll(indexValue) : s.getAll();
+      const kuyruk = t.objectStore('outbox').getAll();
+      let sonuc = [];
+      kuyruk.onsuccess = () => {
+        const eski = oku.result.filter(Boolean);
+        sonuc = karar(eski, kuyruk.result.filter(Boolean));
+        const kalan = new Set(sonuc.map(r => r.id));
+        for (const r of eski) if (!kalan.has(r.id)) s.delete(r.id);
+        for (const r of sonuc) s.put(r);
+      };
+      t.oncomplete = () => res(sonuc);
+      t.onerror = t.onabort = () => rej(t.error || new Error(`${store} birleştirme işlemi başarısız`));
+    });
+  }
   const nativeSnapshotStores = ['denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'];
   async function kvEntries() {
     const store = tx('kv', 'readonly');
@@ -216,12 +244,12 @@ const DB = (() => {
       }
     },
     kvGet: (k) => p(tx('kv','readonly').get(k)),
-    kvSet: async (k, v) => { await AVES_NATIVE_JOURNAL.putSnapshots('kv', [{ key: k, value: v }]); return p(tx('kv','readwrite').put(v, k)); },
-    kvDel: async (k) => { await AVES_NATIVE_JOURNAL.deleteSnapshot('kv', k); return p(tx('kv','readwrite').delete(k)); },
+    kvSet: async (k, v) => { await AVES_NATIVE_JOURNAL.putSnapshots('kv', [{ key: k, value: v }]); return yazildi(tx('kv','readwrite').put(v, k)); },
+    kvDel: async (k) => { await AVES_NATIVE_JOURNAL.deleteSnapshot('kv', k); return yazildi(tx('kv','readwrite').delete(k)); },
     put: async (store, obj) => {
       const veri = store === 'teknik_pdf' ? await pdfPaketle(obj) : obj;
       await AVES_NATIVE_JOURNAL.putSnapshots(store, [veri]);
-      return p(tx(store,'readwrite').put(veri));
+      return yazildi(tx(store,'readwrite').put(veri));
     },
     putAll: async (store, arr) => {
       await AVES_NATIVE_JOURNAL.putSnapshots(store, arr);
@@ -278,14 +306,19 @@ const DB = (() => {
       t.onabort = () => rej(t.error || new Error(`${store} bölüm yenileme işlemi iptal edildi`));
       });
     },
+    merge: async (store, indexName, indexValue, karar) => {
+      const rows = await birlestir(store, indexName, indexValue, karar);
+      if (indexName) await AVES_NATIVE_JOURNAL.replaceSnapshotByField(store, 'denetim_id', indexValue, rows);
+      else await AVES_NATIVE_JOURNAL.replaceSnapshot(store, rows);
+    },
     putAllWithOutbox: async (store, arr, outboxItem, historyItems = [], historyOutboxItem = null) => {
       const journal = await AVES_NATIVE_JOURNAL.record({ store, arr, outboxItem, historyItems, historyOutboxItem });
       return writeWithOutbox(store, arr, journal?.outboxItem || outboxItem, historyItems, journal?.historyOutboxItem ?? historyOutboxItem);
     },
     get: async (store, key) => { const r = await p(tx(store,'readonly').get(key)); return store === 'teknik_pdf' ? pdfAc(r) : r; },
-    all: async (store) => { const r = await p(tx(store,'readonly').getAll()); return store === 'teknik_pdf' ? r.map(pdfAc) : r; },
-    allByIndex: (store, idx, val) => p(tx(store,'readonly').index(idx).getAll(val)),
-    del: async (store, key) => { await AVES_NATIVE_JOURNAL.deleteSnapshot(store, key); return p(tx(store,'readwrite').delete(key)); },
+    all: async (store) => { const r = await dolu(tx(store,'readonly').getAll()); return store === 'teknik_pdf' ? r.map(pdfAc) : r; },
+    allByIndex: (store, idx, val) => dolu(tx(store,'readonly').index(idx).getAll(val)),
+    del: async (store, key) => { await AVES_NATIVE_JOURNAL.deleteSnapshot(store, key); return yazildi(tx(store,'readwrite').delete(key)); },
     deleteInspectionLocal: async (id) => {
       const sahaRows = await p(tx('saha', 'readonly').index('byDenetim').getAll(IDBKeyRange.only(id)));
       const sonDenetim = await p(tx('kv', 'readonly').get('last_inspection'));
@@ -321,15 +354,15 @@ const DB = (() => {
       t.onabort = () => reject(t.error || new Error('Cihazdaki denetim verileri temizlenemedi'));
       });
     },
-    clear: async (store) => { await AVES_NATIVE_JOURNAL.clearSnapshot(store); return p(tx(store,'readwrite').clear()); },
-    outboxAdd: async (item) => { const queued = await AVES_NATIVE_JOURNAL.standaloneAdd(item); return p(tx('outbox','readwrite').add(queued)); },
+    clear: async (store) => { await AVES_NATIVE_JOURNAL.clearSnapshot(store); return yazildi(tx(store,'readwrite').clear()); },
+    outboxAdd: async (item) => { const queued = await AVES_NATIVE_JOURNAL.standaloneAdd(item); return yazildi(tx('outbox','readwrite').add(queued)); },
     outboxGet: (seq) => p(tx('outbox','readonly').get(seq)),
-    outboxPut: async (item) => { await AVES_NATIVE_JOURNAL.updateOutbox(item); return p(tx('outbox','readwrite').put(item)); },
-    outboxAll: () => p(tx('outbox','readonly').getAll()),
+    outboxPut: async (item) => { await AVES_NATIVE_JOURNAL.updateOutbox(item); return yazildi(tx('outbox','readwrite').put(item)); },
+    outboxAll: () => dolu(tx('outbox','readonly').getAll()),
     outboxDel: async (seq) => {
       const item = await p(tx('outbox','readonly').get(seq));
       if (item?.operation_id) await AVES_NATIVE_JOURNAL.acknowledge(item.operation_id);
-      await p(tx('outbox','readwrite').delete(seq));
+      await yazildi(tx('outbox','readwrite').delete(seq));
       await AVES_NATIVE_JOURNAL.pruneAcknowledged();
     },
     outboxCount: () => p(tx('outbox','readonly').count()),

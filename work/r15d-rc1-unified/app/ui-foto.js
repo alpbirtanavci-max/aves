@@ -10,9 +10,8 @@ async function fotografOnbellekYenile(denetimId) {
   if (navigator.onLine && API.loggedIn && !(await AVES_DEMO.mu(denetimId))) {
     try {
       const remote = await API.select('denetim_fotograflari', `select=*&denetim_id=eq.${denetimId}&order=created_at.asc`);
-      const local = await DB.allByIndex('fotograflar', 'byDenetim', denetimId);
-      const pending = local.filter(f => f.sync_status === 'pending');
-      await DB.replaceByIndex('fotograflar', 'byDenetim', denetimId, [...remote, ...pending.filter(p => !remote.some(r => r.id === p.id))]);
+      await DB.merge('fotograflar', 'byDenetim', denetimId,
+        local => [...remote, ...local.filter(f => f.sync_status === 'pending' && !remote.some(r => r.id === f.id))]);
     } catch (error) {
       console.warn('Fotoğraf listesi çevrimdışı kopyadan gösteriliyor', error);
     }
@@ -138,7 +137,9 @@ async function fotografSekmesi() {
       object_path: `${currentDenetimId}/${kat}/${id}.jpg`, mime_type: 'image/jpeg', size_bytes: sikistirilmis.size,
       width, height, created_by: API.email, created_at: new Date().toISOString(), blob: sikistirilmis, sync_status: 'pending' };
     await DB.put('fotograflar', foto);
+    await Sync.updatePill();
     try { if (!(await cihazPasifMi())) await fotografYukle(foto); } catch (error) { console.warn(error); }
+    await Sync.updatePill();
     tumFotograflar.push(foto);
     return foto;
   };
@@ -357,8 +358,13 @@ async function fotografSekmesi() {
         if (!files.length) return;
         const kat = input.dataset.kat;
         toast(`${files.length} fotoğraf hazırlanıyor…`);
-        for (const file of files) await fotografKaydet(kat, file);
+        let kaydedilemeyen = 0;
+        for (const file of files) {
+          try { await fotografKaydet(kat, file); }
+          catch (error) { kaydedilemeyen++; console.warn('Fotoğraf kaydedilemedi:', error.message); }
+        }
         await ciz();
+        if (kaydedilemeyen) toast(`${kaydedilemeyen} fotoğraf kaydedilemedi; telefonda yer olduğunu kontrol edip yeniden ekleyin`, 8000);
       };
     });
     ov.querySelectorAll('.photo-add-camera').forEach(btn => {

@@ -29,11 +29,11 @@ function gecmisDegeri(table, row) {
   return result;
 }
 
-async function gecmisKayitlariHazirla(table, arr, store, now) {
+async function gecmisKayitlariHazirla(table, arr, store, now, onceki) {
   if (!GECMIS_ALANLARI[table]) return [];
   const events = [];
   for (const row of arr) {
-    const before = await DB.get(store, row.id);
+    const before = onceki || await DB.get(store, row.id);
     const previous = gecmisDegeri(table, before);
     const next = gecmisDegeri(table, row);
     if (before && stableStringify(previous) === stableStringify(next)) continue;
@@ -84,7 +84,7 @@ async function localWrite(table, rows, store, options = {}) {
     if (typeof UI !== 'undefined' && UI.refreshSyncState) await UI.refreshSyncState();
     return operationId;
   }
-  const historyItems = await gecmisKayitlariHazirla(table, arr, store, now);
+  const historyItems = await gecmisKayitlariHazirla(table, arr, store, now, options.onceki);
   for (const row of arr) {
     if (table === 'denetimler' || table === 'saha_kontrol') {
       row.son_degistiren_email = Profile.email || API.email || null;

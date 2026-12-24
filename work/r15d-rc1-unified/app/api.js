@@ -13,6 +13,23 @@ const API = (() => {
     if (s) await DB.kvSet('session', s); else await DB.kvDel('session');
   }
 
+  // Zayıf sinyalde istek ne cevap ne hata döndürebilir; süresiz bekleyen tek istek bütün gönderimi durdurur.
+  function sureliFetch(url, opts) {
+    const sure = url.includes('/storage/') ? 180000
+      : (CONFIG.istekSureSiniriMs || ((opts.method || 'GET') === 'GET' ? 20000 : 60000));
+    const denetleyici = new AbortController();
+    const sayac = setTimeout(() => denetleyici.abort(), sure);
+    return fetch(url, Object.assign({}, opts, { signal: denetleyici.signal })).then(resp => {
+      // Cevap başladıysa bağlantı yaşıyor: büyük gövdenin yavaş inmesine ayrı, uzun süre tanınır.
+      clearTimeout(sayac);
+      setTimeout(() => denetleyici.abort(), 180000);
+      return resp;
+    }, error => {
+      if (denetleyici.signal.aborted) throw new TypeError('Sunucu yanıt vermedi (süre aşımı)');
+      throw error;
+    });
+  }
+
   async function authFetch(path, opts = {}, retry = true) {
     const headers = Object.assign({
       'apikey': CONFIG.key,
@@ -21,7 +38,7 @@ const API = (() => {
     const kullanilan = session?.access_token;
     if (session) headers['Authorization'] = 'Bearer ' + session.access_token;
     if (path.startsWith('/rest/v1/')) headers['x-aves-cihaz'] = await getDeviceId(); // tek cihaz kuralı
-    const resp = await fetch(CONFIG.url + path, Object.assign({}, opts, { headers }));
+    const resp = await sureliFetch(CONFIG.url + path, Object.assign({}, opts, { headers }));
     if (resp.status === 401 && retry && session && session.refresh_token) {
       // Bu istek uçarken anahtar yenilendiyse yeniden yenileme; yalnız isteği yeni anahtarla tekrarla.
       const ok = session.access_token !== kullanilan || await refresh();
@@ -31,7 +48,7 @@ const API = (() => {
   }
 
   async function login(email, password) {
-    const resp = await fetch(CONFIG.url + '/auth/v1/token?grant_type=password', {
+    const resp = await sureliFetch(CONFIG.url + '/auth/v1/token?grant_type=password', {
       method: 'POST',
       headers: { 'apikey': CONFIG.key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -52,7 +69,10 @@ const API = (() => {
   async function anahtariYenile() {
     const eski = session;
     try {
-      const resp = await fetch(CONFIG.url + '/auth/v1/token?grant_type=refresh_token', {
+      // Başka bir sekme oturumu yenilemiş olabilir; eski anahtarı yeniden kullanmak tüm oturumu iptal ettirir.
+      const sakli = await DB.kvGet('session');
+      if (sakli && sakli.email === eski.email && sakli.refresh_token && sakli.refresh_token !== eski.refresh_token) { session = sakli; return true; }
+      const resp = await sureliFetch(CONFIG.url + '/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
         headers: { 'apikey': CONFIG.key, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: eski.refresh_token }),
@@ -142,20 +162,27 @@ const API = (() => {
       throw err;
     }
     const query = `id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(expectedUpdatedAt)}`;
+    // Sunucu "+00:00", cihaz "Z" yazar; aynı an metin olarak farklı görünmesin.
+    const ayniDeger = (field, a, b) => (field.endsWith('_at') && a && b)
+      ? Date.parse(a) === Date.parse(b)
+      : stableStringify(a ?? null) === stableStringify(b ?? null);
     const confirmApplied = async () => {
       const fields = [...new Set((confirmationFields || []).filter(field =>
-        field !== 'updated_at' && !field.startsWith('son_degistiren_') &&
+        field !== 'updated_at' && field !== 'duzeltme_baslatildi_at' && !field.startsWith('son_degistiren_') &&
         Object.prototype.hasOwnProperty.call(patch, field)))];
       if (!fields.length) return null;
+      let current;
       try {
         const selectedFields = [...new Set([...fields, 'updated_at'])];
         const check = await authFetch(`/rest/v1/${table}?select=${encodeURIComponent(selectedFields.join(','))}&id=eq.${encodeURIComponent(id)}&limit=1`);
-        if (!check.ok) return null;
-        const current = await check.json();
-        if (!Array.isArray(current) || current.length !== 1 ||
-            !fields.every(field => stableStringify(current[0][field] ?? null) === stableStringify(patch[field] ?? null))) return null;
-        return current[0];
-      } catch { return null; }
+        if (!check.ok) throw new Error(String(check.status));
+        current = await check.json();
+      } catch {
+        throw new TypeError('Güncellemenin sonucu doğrulanamadı ve cihazdaki veri korundu; yeniden denenecek.');
+      }
+      if (!Array.isArray(current) || current.length !== 1 ||
+          !fields.every(field => ayniDeger(field, current[0][field], patch[field]))) return null;
+      return current[0];
     };
     let resp;
     try {
@@ -167,9 +194,8 @@ const API = (() => {
     } catch {
       const confirmed = await confirmApplied();
       if (confirmed) return confirmed;
-      const err = new Error('Sunucu yanıtı alınamadı; FR.65 güncellemesinin sonucu doğrulanamadı ve cihazdaki veri korundu. Senkron merkezinden inceleyin.');
-      err.status = 409;
-      throw err;
+      // Bağlantı kopması çakışma değildir: durum kodu verilmez, kalem sırada kalıp yeniden denenir.
+      throw new TypeError('Sunucu yanıtı alınamadı; güncellemenin sonucu doğrulanamadı ve cihazdaki veri korundu, yeniden denenecek.');
     }
     if (!resp.ok) {
       const text = await resp.text();
@@ -182,9 +208,7 @@ const API = (() => {
     catch {
       const confirmed = await confirmApplied();
       if (confirmed) return confirmed;
-      const err = new Error('Koşullu güncellemenin sonucu doğrulanamadı; yerel kayıt korunuyor.');
-      err.status = 409;
-      throw err;
+      throw new TypeError('Koşullu güncellemenin sonucu alınamadı; yerel kayıt korunuyor, yeniden denenecek.');
     }
     if (!Array.isArray(rows) || rows.length !== 1) {
       const confirmed = await confirmApplied();

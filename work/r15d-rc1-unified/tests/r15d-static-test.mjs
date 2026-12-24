@@ -119,10 +119,11 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.8 sürümü', index.includes('R15D-RC3.22.8</b>'));
-test('app R15D rc3.22.8 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.8'"));
-test('service worker rc3.22.8 cache', sw.includes("aves-saha-r15d-rc3228'"));
-test('uygulama manifesti rc3.22.8 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.8"'));
+test('index R15D rc3.22.9 sürümü', index.includes('R15D-RC3.22.9</b>'));
+test('app R15D rc3.22.9 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.9'"));
+test('service worker rc3.22.9 cache', sw.includes("aves-saha-r15d-rc3229'"));
+test('service worker sayfa sürüm işareti index ile aynı', index.includes(`${/const SURUM = '([^']+)'/.exec(sw)?.[1]}</b>`));
+test('uygulama manifesti rc3.22.9 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.9"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
 test('iOS günlüğü cihaz yedeğine girmez (anahtar da eşitlenmez)', nativeConfig.includes('"iosExcludeFromBackup": true'));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
@@ -487,7 +488,7 @@ test('4 kopyalanmış inspectionOutbox filtresi tek Sync.denetimSyncOzeti yardı
 test('Senkron Merkezi denetime göre gruplar + "Şimdi senkronize et" + çakışma açıklaması',
   app.includes('<h3>Senkron Merkezi</h3>') &&
   app.includes("id=\"syncCenterNow\"") &&
-  app.includes('Çakışma kayıtları otomatik gönderilmez'));
+  app.includes('Çakışma kayıtları siz seçmeden gönderilmez'));
 test('kapanış öncesi özet veri güvenini ayrı satırlarda gösterir: seri kaydı, çevrimdışı hazırlık, aktarım ve fotoğraf',
   app.includes('Kapanış öncesi denetim özeti') &&
   app.includes('AVES_KAPANIS_GUVEN_OZETI.kartlar') && index.includes('src="kapanis-guven-ozeti.js"') &&
@@ -1161,7 +1162,7 @@ test('saha güvenilirliği: fotoğraf çekimi native kameraya değil uygulama i�
 test('uygulama içi kamera çekimi de aynı sıkıştırma/kayıt/yükleme akışını (fotografKaydet) kullanıyor',
   app.includes('const fotografKaydet = async (kat, blob) => {') &&
   app.includes('await fotografKaydet(kat, blob);') &&
-  app.includes('for (const file of files) await fotografKaydet(kat, file);'));
+  app.includes('try { await fotografKaydet(kat, file); }'));
 test('fotoğraf silme: Storage DELETE prefixes gövdesiyle gönderiliyor (tekli silme + arşiv temizliği)',
   app.includes('async function fotografDepodanSil(objectPath)') &&
   app.includes("API.authFetch('/storage/v1/object/denetim-fotograflari', {") &&
@@ -1228,10 +1229,10 @@ test('fotoğraf arşiv temizliği kişi bazlı yetki ve tamamlanmış kayıt RLS
 test('DB yükseltmesi mevcut storeları yeniden oluşturmuyor', app.includes("objectStoreNames.contains('outbox')"));
 test('atomik yerel cevap, geçmiş ve outbox', app.includes('putAllWithOutbox') && app.includes("[store, 'outbox', 'gecmis']"));
 test('kütüphane ve manifest atomik yenileniyor', app.includes('replaceAllWithMeta') && app.includes("db.transaction([store, 'kv'], 'readwrite')"));
-test('denetim listesi atomik yenileniyor', app.includes("DB.replaceAll('denetimler'"));
-test('saha denetimi atomik yenileniyor', app.includes("DB.replaceByIndex('saha', 'byDenetim'"));
-test('sunucu eksik liste döndürürse yerel denetimler korunuyor', app.includes("const localRows = await DB.all('denetimler')") && app.includes('!merged.has(row.id)'));
-test('sunucu eksik sayfa döndürürse yerel checklist korunuyor', app.includes("const localRows = await DB.allByIndex('saha', 'byDenetim', denetimId)") && app.includes('const merged = new Map(localRows.map'));
+test('denetim listesi atomik yenileniyor', app.includes("sunucudanAl('denetimler', 'denetimler', null, null") && app.includes("db.transaction([store, 'outbox'], 'readwrite')"));
+test('saha denetimi atomik yenileniyor', app.includes("sunucudanAl('saha', 'saha_kontrol', 'byDenetim', denetimId"));
+test('sunucu eksik liste döndürürse yerel denetimler korunuyor', app.includes('if (degisti || !merged.has(row.id)) merged.set(row.id, row);'));
+test('sunucu eksik sayfa döndürürse yerel checklist korunuyor', app.includes("DB.allByIndex(store, indexName, indexValue)") && app.includes('for (const row of yerel) {'));
 test('kütüphane kimlik bütünlüğü kontrolü', app.includes('new Set(ids).size !== ids.length'));
 test('kütüphane içerik hash kaydı', app.includes('content_hash: contentHash'));
 const localWrite = app.slice(app.indexOf('async function localWrite'), app.indexOf('AVES Saha Denetim — paylaşılan arayüz durumu'));
@@ -1918,7 +1919,7 @@ test('FR.65 çevrimdışı güncellemeleri sunucuda updated_at karşılaştırma
   app.includes('const confirmApplied = async () =>') &&
   app.includes('await confirmApplied()') &&
   app.includes('sonucu doğrulanamadı ve cihazdaki veri korundu') &&
-  app.includes('stableStringify(current[0][field] ?? null) === stableStringify(patch[field] ?? null)') &&
+  app.includes('ayniDeger(field, current[0][field], patch[field])') &&
   app.includes("else if (item.conditional_update)") &&
   app.includes("condition.expected_updated_at") &&
   app.includes("item.sync_status = 'conflict'") &&

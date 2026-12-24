@@ -411,6 +411,13 @@ async function renderDenetim() {
       toast(`Bu denetime bağlı ${bagliTakipler.length} takip denetimi var; zincirin ana kaydı silinemez`);
       return;
     }
+    // Gönderilmemiş cevap ya da fotoğraf silinirse sunucudaki 30 günlük kopyada da bulunmaz.
+    const gonderilmemis = (await Sync.denetimSyncOzeti(d.id)).items.length
+      + (await DB.allByIndex('fotograflar', 'byDenetim', d.id)).filter(f => f.sync_status === 'pending').length;
+    if (gonderilmemis) {
+      toast(`Bu denetimde sunucuya gönderilmemiş ${gonderilmemis} kayıt var. Önce gönderin ya da Senkron Merkezi’nden çözün; silinmedi.`, 8000);
+      return;
+    }
     if (fr65SahaKaydiMi(d)) {
       try {
         const localPdf = await DB.get('teknik_pdf', currentDenetimId);
