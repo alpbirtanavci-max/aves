@@ -783,6 +783,12 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       if (activeFr65PositionSaver) activeFr65PositionSaver();
     }, 180);
   };
+  // Değişiklik ölçütü ekranın ilk halidir: kayıttaki biçim farkı (boş alt alanlar) kullanıcı yazmış gibi kaydedilmez.
+  // Geri yüklenen taslak varsa ölçüt kayıt olarak kalır, böylece taslak kaydedilir.
+  if (!(draftIsFr65 && draftDiffers)) {
+    Object.keys(originalValues).forEach(key => delete originalValues[key]);
+    Object.assign(originalValues, collectValues());
+  }
   window.addEventListener('scroll', activeFr65ScrollHandler, { passive: true });
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (currentView !== 'inspection' || currentDenetimId !== d.id || savedScrollY <= 0) return;

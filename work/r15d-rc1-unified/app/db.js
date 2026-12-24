@@ -84,6 +84,8 @@ const DB = (() => {
     return cikis;
   }
   const p = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  // WebKit, yazma yarıda kesildikten sonra listede boş (undefined) eleman döndürebilir.
+  const dolu = async (r) => (await p(r)).filter(Boolean);
   // Yazma ancak işlem (transaction) tamamlanınca "oldu" sayılır: depolama dolunca istek başarılı görünüp işlem iptal edilebilir.
   const yazildi = (istek) => new Promise((res, rej) => {
     const t = istek.transaction;
@@ -100,8 +102,8 @@ const DB = (() => {
       const kuyruk = t.objectStore('outbox').getAll();
       let sonuc = [];
       kuyruk.onsuccess = () => {
-        const eski = oku.result;
-        sonuc = karar(eski, kuyruk.result);
+        const eski = oku.result.filter(Boolean);
+        sonuc = karar(eski, kuyruk.result.filter(Boolean));
         const kalan = new Set(sonuc.map(r => r.id));
         for (const r of eski) if (!kalan.has(r.id)) s.delete(r.id);
         for (const r of sonuc) s.put(r);
@@ -314,8 +316,8 @@ const DB = (() => {
       return writeWithOutbox(store, arr, journal?.outboxItem || outboxItem, historyItems, journal?.historyOutboxItem ?? historyOutboxItem);
     },
     get: async (store, key) => { const r = await p(tx(store,'readonly').get(key)); return store === 'teknik_pdf' ? pdfAc(r) : r; },
-    all: async (store) => { const r = await p(tx(store,'readonly').getAll()); return store === 'teknik_pdf' ? r.map(pdfAc) : r; },
-    allByIndex: (store, idx, val) => p(tx(store,'readonly').index(idx).getAll(val)),
+    all: async (store) => { const r = await dolu(tx(store,'readonly').getAll()); return store === 'teknik_pdf' ? r.map(pdfAc) : r; },
+    allByIndex: (store, idx, val) => dolu(tx(store,'readonly').index(idx).getAll(val)),
     del: async (store, key) => { await AVES_NATIVE_JOURNAL.deleteSnapshot(store, key); return yazildi(tx(store,'readwrite').delete(key)); },
     deleteInspectionLocal: async (id) => {
       const sahaRows = await p(tx('saha', 'readonly').index('byDenetim').getAll(IDBKeyRange.only(id)));
@@ -356,7 +358,7 @@ const DB = (() => {
     outboxAdd: async (item) => { const queued = await AVES_NATIVE_JOURNAL.standaloneAdd(item); return yazildi(tx('outbox','readwrite').add(queued)); },
     outboxGet: (seq) => p(tx('outbox','readonly').get(seq)),
     outboxPut: async (item) => { await AVES_NATIVE_JOURNAL.updateOutbox(item); return yazildi(tx('outbox','readwrite').put(item)); },
-    outboxAll: () => p(tx('outbox','readonly').getAll()),
+    outboxAll: () => dolu(tx('outbox','readonly').getAll()),
     outboxDel: async (seq) => {
       const item = await p(tx('outbox','readonly').get(seq));
       if (item?.operation_id) await AVES_NATIVE_JOURNAL.acknowledge(item.operation_id);

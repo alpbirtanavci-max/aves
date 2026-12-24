@@ -40,6 +40,12 @@ try {
   await p.click('#fr65Start', { timeout: 15000 });
   await p.waitForSelector('#fr65Back');
   const id = await p.evaluate(() => currentDenetimId);
+  // Çevrimdışı taklidi: sahte sunucu bağlantıyı keser + navigator.onLine yanlışlanır.
+  // (context.setOffline WebKit'te Blob/IndexedDB okumalarını da bozuyor; bkz. teknik-pdf duman testi.)
+  const offline = async v => {
+    s.fake.state.offline = v;
+    await p.evaluate(v => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !v }); window.dispatchEvent(new Event(v ? 'offline' : 'online')); }, v);
+  };
   const temizle = () => p.evaluate(() => document.querySelectorAll('.overlay').forEach(o => o.remove()));
   const bosalt = () => until(async () => { await p.evaluate(() => Sync.full()); return (await p.evaluate(() => DB.outboxCount())) === 0; }, 'kuyruk boşalmadı', 30000);
   await bosalt();
@@ -66,10 +72,10 @@ try {
   };
   const cakismaOlustur = async (benim, onun) => {
     await temizle();
-    await s.context.setOffline(true);
+    await offline(true);
     await kaydet(alanlar[0], benim);
     baskaCihazYazsin(alanlar[1], onun);
-    await s.context.setOffline(false);
+    await offline(false);
     await until(async () => { await p.evaluate(() => Sync.pushOutbox()); return p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')); }, 'çakışma oluşmadı');
   };
 
@@ -122,6 +128,24 @@ try {
       'birleştirme sunucuya gitmedi: ' + JSON.stringify(sunucuDegerleri()));
     await bosalt();
     assert.equal((await yerelDegerler())[alanlar[1]]?.field_value, '22', 'diğer telefonun girişi cihaza gelmedi');
+  });
+
+  await report.step('hiçbir şey yazılmadıysa ekran yenilemesi kayıt üretmez ve formu kilitlemez', async () => {
+    await temizle();
+    await bosalt();
+    baskaCihazYazsin(alanlar[1], '3'); // yalnız field_value: ekrandaki biçimden farklı
+    await p.evaluate(() => Sync.full());
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    await bekle(800);
+    baskaCihazYazsin(alanlar[1], '4'); // form açıkken diğer cihazdan yeni veri
+    await p.evaluate(async () => { await Sync.full(); document.activeElement?.blur(); UI.refresh(); });
+    await bekle(2000);
+    assert.equal(await p.evaluate(() => DB.outboxCount()), 0, 'yazılmadan kayıt kuyruğa girdi');
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    assert.equal(await p.locator('.screen.fr65-capture').innerText().then(t => t.includes('Çakışan FR.65 taslağı')), false, 'form kilitlendi');
+    assert.equal((await yerelDegerler())[alanlar[1]]?.field_value, '4');
   });
 
   await report.step('boş alanları farklı yazılmış aynı değer "bu cihazda değişti" sayılmaz', async () => {
@@ -190,7 +214,8 @@ try {
     await bosalt();
   });
 
-  await report.step('yedek, gönderilmemiş teknik PDF dosyasını da içerir ve geri yükler', async () => {
+  // Playwright WebKit geçici profilde IndexedDB'den Blob okuyamaz; yedek adımı yalnız Chromium'da koşar.
+  if (!isWebkit()) await report.step('yedek, gönderilmemiş teknik PDF dosyasını da içerir ve geri yükler', async () => {
     const sonuc = await p.evaluate(async id => {
       await DB.put('teknik_pdf', { denetim_id: id, file_name: 'dosya.pdf', sync_status: 'pending', blob: new Blob(['%PDF-1.4 deneme'], { type: 'application/pdf' }) });
       const paket = await yedekPaketiOlustur([id]);
@@ -309,7 +334,7 @@ try {
     await p.waitForSelector('#fr65Back');
     await kuyruguSil();
     await bosalt();
-    await s.context.setOffline(true);
+    await offline(true);
     await kaydet(alanlar[0], '77');
     await p.evaluate(async id => {
       const d = await DB.get('denetimler', id);
@@ -317,7 +342,7 @@ try {
       await localWrite('denetimler', d, 'denetimler');
     }, id);
     baskaCihazYazsin(alanlar[1], '88');
-    await s.context.setOffline(false);
+    await offline(false);
     await until(async () => { await p.evaluate(() => Sync.pushOutbox()); return p.evaluate(async () => (await DB.outboxAll()).some(i => i.sync_status === 'conflict')); }, 'çakışma oluşmadı');
     await temizle();
     await p.evaluate(() => Sync.syncCenter());
