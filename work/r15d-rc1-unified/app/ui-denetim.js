@@ -107,6 +107,7 @@ async function renderDenetim() {
   const d = await DB.get('denetimler', currentDenetimId);
   if (!d) { showList(); return; }
   if (fr65SahaKaydiMi(d)) {
+    bekleyenFotograflariYukle();
     await renderFr65SahaKaydi(d);
     return;
   }

@@ -480,6 +480,37 @@ try {
     await temizle();
   });
 
+  // Playwright WebKit geçici profilde IndexedDB'ye Blob yazamadığı için fotoğraf adımı yalnız Chromium'da koşar.
+  if (!isWebkit()) await report.step('B/E/H1 ekranında fotoğraf eklenir; yazılan değer korunur; arşivleme kaydın tamamını ezmez', async () => {
+    await temizle();
+    await cihaziGeriAl();
+    await kuyruguSil();
+    await p.evaluate(() => Sync.full());
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    await yaz(alanlar[2], '7'); // hemen ardından fotoğraf ekranı: otomatik kayıt henüz tetiklenmemiş olabilir
+    await p.click('#fr65Foto');
+    await p.waitForSelector('.photo-modal');
+    const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 8; c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    await p.locator('.photo-add input[type=file]').first().setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: png }]);
+    await until(() => s.fake.tables.denetim_fotograflari.some(f => f.denetim_id === id), 'fotoğraf sunucuya gitmedi');
+    await p.click('.photo-modal .close');
+    await p.waitForSelector('#fr65Back');
+    await until(async () => /1/.test(await p.locator('#fr65Foto').innerText()), 'düğmede fotoğraf sayısı yok');
+    await bosalt();
+    assert.equal(sunucuDegerleri()[alanlar[2]]?.field_value, '7', 'yazılan değer kayboldu');
+    const tamSatir = [];
+    const izle = r => { if (r.method() === 'POST' && r.url().includes('/rest/v1/denetimler')) tamSatir.push(r.url()); };
+    p.on('request', izle);
+    await p.click('#fr65Foto');
+    await Promise.all([p.waitForEvent('download'), p.click('.photo-download-all')]);
+    await until(() => sunucu.find(r => r.id === id).fotograf_arsiv_son_indirme_at, 'indirme işareti gitmedi');
+    p.off('request', izle);
+    assert.deepEqual(tamSatir, [], 'indirme işareti kaydın tamamını gönderdi');
+    await p.click('.photo-modal .close');
+    await bosalt();
+  });
+
   await report.step('sayfa hatası yok', async () => {
     const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource/.test(e));
     assert.deepEqual(hatalar, [], hatalar.join(' || ').slice(0, 600));

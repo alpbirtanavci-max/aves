@@ -115,6 +115,16 @@ async function fotografDepodanSil(objectPath) {
   }
 }
 
+// Arşiv işaretleri. B/E/H1 kaydında yalnız bu alanlar gönderilir; aksi halde başka cihazda girilen saha verisi ezilebilir.
+async function fotografArsivIsaretle(alanlar) {
+  const kayit = await DB.get('denetimler', currentDenetimId);
+  if (!kayit) return;
+  const beklenen = kayit.updated_at;
+  Object.assign(kayit, alanlar, { updated_at: new Date().toISOString() });
+  await localWrite('denetimler', kayit, 'denetimler', fr65SahaKaydiMi(kayit)
+    ? { conditional_update: { expected_updated_at: beklenen, fields: [...Object.keys(alanlar), 'updated_at'] } } : {});
+}
+
 async function fotografSekmesi() {
   await fotografOnbellekYenile(currentDenetimId);
   const denetim = await DB.get('denetimler', currentDenetimId);
@@ -300,13 +310,8 @@ async function fotografSekmesi() {
         link.download = `AVES_${arsivKimligi}_${arsivTarihi}_fotograflar.zip`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        const indirmeKaydi = await DB.get('denetimler', currentDenetimId);
-        if (indirmeKaydi) {
-          indirmeKaydi.fotograf_arsiv_son_indirme_at = new Date().toISOString();
-          indirmeKaydi.fotograf_arsiv_son_indirme_by = Profile.name || API.email || null;
-          indirmeKaydi.updated_at = new Date().toISOString();
-          await localWrite('denetimler', indirmeKaydi, 'denetimler');
-        }
+        await fotografArsivIsaretle({ fotograf_arsiv_son_indirme_at: new Date().toISOString(),
+          fotograf_arsiv_son_indirme_by: Profile.name || API.email || null });
         toast(`${tumFotograflar.length} fotoğraf arşivlendi`);
         if (Profile.canArchivePhotos && confirm('İndirilen fotoğraf arşivini güvenli bir yerde depoladınız mı? Depoladıysanız sunucudaki kopyaları silebilirim.')) {
           const silinecek = tumFotograflar.length;
@@ -331,14 +336,8 @@ async function fotografSekmesi() {
             }
             await fotografOnbellekYenile(currentDenetimId);
             if (!basarisiz && silinen === silinecek) {
-              const temizlemeKaydi = await DB.get('denetimler', currentDenetimId);
-              if (temizlemeKaydi) {
-                temizlemeKaydi.fotograf_arsiv_temizlendi_at = new Date().toISOString();
-                temizlemeKaydi.fotograf_arsiv_temizlendi_by = Profile.name || API.email || null;
-                temizlemeKaydi.fotograf_arsiv_temizlenen_adet = silinen;
-                temizlemeKaydi.updated_at = new Date().toISOString();
-                await localWrite('denetimler', temizlemeKaydi, 'denetimler');
-              }
+              await fotografArsivIsaretle({ fotograf_arsiv_temizlendi_at: new Date().toISOString(),
+                fotograf_arsiv_temizlendi_by: Profile.name || API.email || null, fotograf_arsiv_temizlenen_adet: silinen });
             }
             await ciz();
             toast(basarisiz ? `${silinen} fotoğraf silindi · ${basarisiz} kayıt korundu` : `${silinen} fotoğraf güvenle silindi`);

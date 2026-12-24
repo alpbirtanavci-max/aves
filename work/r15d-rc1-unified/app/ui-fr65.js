@@ -26,6 +26,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
   let baseFr65 = stableStringify(normalized.forms.FR65 || { values: {} });
   let baseUpdatedAt = d.updated_at || '';
   const captureWriterId = await fr65TaslakYazari(d.id);
+  const fotoSayisi = (await DB.allByIndex('fotograflar', 'byDenetim', d.id)).filter(f => !f.deleted_at).length;
   const ownCaptureDraft = AVES_FORM_DRAFT_JOURNAL.readFr65Capture(localStorage, d.id, API.email, captureWriterId);
   const captureDraftWriterConflict = !!(ownCaptureDraft?.writerId && ownCaptureDraft.writerId !== captureWriterId);
   const inspectedCaptureDraft = AVES_FORM_DRAFT_JOURNAL.inspectFr65Capture(originalValues, ownCaptureDraft, d.updated_at);
@@ -582,6 +583,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         <button class="backlink" id="fr65Back">‹ Denetimler</button>
         <div class="inspection-actions">
           ${fr65Tamamlandi ? '<button class="delbtn" id="fr65Summary" title="Girilen saha verilerinin özeti">📋 Denetim Özeti</button>' : ''}
+          <button class="delbtn" id="fr65Foto" title="Denetim fotoğrafları">📷 Fotoğraflar${fotoSayisi ? ` · ${fotoSayisi}` : ''}</button>
           <button class="delbtn" id="fr65Word" title="ÜB.FR.65 Teknik Dosya–Saha Eşleşme Formu (Word)">📝 Word</button>
           <button class="delbtn" id="fr65Print" title="FR.65 saha veri özetini yazdır veya PDF kaydet">🖨 Çıktı / PDF</button>
           ${canReopenDenetim(d) ? '<button class="delbtn" id="fr65Reopen" title="İz bırakarak düzenlemeye aç">↻ Düzenlemeye Aç</button>' : ''}
@@ -881,6 +883,17 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     };
   });
   document.getElementById('fr65Back').onclick = showList;
+  document.getElementById('fr65Foto').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await flushEditorWrites(); // fotoğraf ekranı kapanınca form yeniden çizilir; yazılanlar önce kaydedilir
+      await fotografSekmesi();
+    } catch (error) {
+      console.warn('Fotoğraf ekranı açılamadı', error);
+      toast('Fotoğraf ekranı açılamadı; yazdıklarınız cihazda duruyor');
+    } finally { button.disabled = false; }
+  };
   const backBottom = document.getElementById('fr65BackBottom');
   if (backBottom) backBottom.onclick = showList;
   const reopen = document.getElementById('fr65Reopen');
