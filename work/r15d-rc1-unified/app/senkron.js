@@ -118,6 +118,7 @@ const Sync = (() => {
     if (!pill || !label) return;
     const outbox = await DB.outboxAll();
     const n = outbox.length;
+    const foto = await bekleyenFotoSayisi();
     const warning = await DB.kvGet('sync_warning');
     const pdfByDenetim = await bekleyenTeknikPdfOzeti();
     const pdfToplam = [...pdfByDenetim.values()].reduce((sum, item) => sum + item.total, 0);
@@ -127,15 +128,15 @@ const Sync = (() => {
     const uyariVar = !!warning || korunan.length > 0 || pdfCakisma > 0;
     if (!navigator.onLine) {
       pill.className = 'syncpill offline';
-      label.textContent = n + pdfToplam > 0 ? `Çevrimdışı · ${n + pdfToplam} bekliyor` : 'Çevrimdışı';
+      label.textContent = n + pdfToplam + foto > 0 ? `Çevrimdışı · ${n + pdfToplam + foto} bekliyor` : 'Çevrimdışı';
     } else if (uyariVar) {
       pill.className = 'syncpill error';
       const cakisma = warning ? warning.kind === 'conflict' : (pdfCakisma > 0 || korunan.some(x => x.sync_status === 'conflict'));
       const reddedildi = !cakisma && korunan.some(x => x.sync_status === 'rejected');
       label.textContent = (cakisma ? 'Çakışma uyarısı' : reddedildi ? 'Reddedilen kayıt' : 'Yetki uyarısı') + ' · dokun';
-    } else if (n + pdfToplam > 0) {
+    } else if (n + pdfToplam + foto > 0) {
       pill.className = 'syncpill pending';
-      label.textContent = `${n + pdfToplam} bekliyor`;
+      label.textContent = `${n + pdfToplam + foto} bekliyor`;
     } else {
       pill.className = 'syncpill';
       label.textContent = 'Senkron';
@@ -156,7 +157,7 @@ const Sync = (() => {
     return {
       bekleyen: bekleyenler.length,
       korunan: outbox.filter(it => KORUNAN_DURUMLAR.includes(it.sync_status)).length,
-      bekleyenFoto: [...(await bekleyenFotoOzeti()).values()].reduce((a, b) => a + b, 0),
+      bekleyenFoto: await bekleyenFotoSayisi(),
       bekleyenPdf: pdf,
       enEskiMs: damgalar.length ? Date.now() - Math.min(...damgalar) : null,
       cevrimici: navigator.onLine,
@@ -684,6 +685,10 @@ const Sync = (() => {
   // 409 (çakışma) kalemleri körlemesine gönderilmez — sunucudaki değişikliği
   // ezebilir; karşılaştırma akışı (yol haritası 4d) gelene kadar korunur.
   // Cihazda gönderilmeyi bekleyen fotoğraflar (fotograflar store, blob'lu).
+  async function bekleyenFotoSayisi() {
+    return [...(await bekleyenFotoOzeti()).values()].reduce((a, b) => a + b, 0);
+  }
+
   async function bekleyenFotoOzeti() {
     const map = new Map();
     for (const f of await DB.all('fotograflar')) {
@@ -915,6 +920,6 @@ const Sync = (() => {
     updatePill();
   }
 
-  return { full, manual, reviewWarning, syncCenter, denetimSyncOzeti, start, updatePill, pullSaha, pullGecmis, pullKutuphane, pushOutbox, schedulePush, sunucuBolumSurumleri, durumBildir, reddedileniDuzelt, sonucMesaji, guvenceBariCiz, dogrula, tamamlamaGuvencesi };
+  return { full, manual, reviewWarning, syncCenter, denetimSyncOzeti, start, updatePill, pullSaha, pullGecmis, pullKutuphane, pushOutbox, schedulePush, sunucuBolumSurumleri, durumBildir, reddedileniDuzelt, sonucMesaji, guvenceBariCiz, dogrula, tamamlamaGuvencesi, bekleyenFotoSayisi };
 })();
 

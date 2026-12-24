@@ -138,7 +138,9 @@ async function fotografSekmesi() {
       object_path: `${currentDenetimId}/${kat}/${id}.jpg`, mime_type: 'image/jpeg', size_bytes: sikistirilmis.size,
       width, height, created_by: API.email, created_at: new Date().toISOString(), blob: sikistirilmis, sync_status: 'pending' };
     await DB.put('fotograflar', foto);
+    await Sync.updatePill();
     try { if (!(await cihazPasifMi())) await fotografYukle(foto); } catch (error) { console.warn(error); }
+    await Sync.updatePill();
     tumFotograflar.push(foto);
     return foto;
   };

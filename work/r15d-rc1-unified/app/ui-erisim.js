@@ -156,7 +156,7 @@ async function cihazKontrol() {
 }
 
 async function bekleyenKayitSayisi() {
-  return (await DB.outboxCount()) + (Number(await DB.kvGet('bekleyen_foto_sayi')) || 0);
+  return (await DB.outboxCount()) + (await Sync.bekleyenFotoSayisi());
 }
 
 const devralmaUyarisi = (n) => `Bu cihazda gönderilmemiş ${n} kayıt var. Gönderilirse diğer cihazda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu cihazda devam et ve gönder.\nİptal: gönderme (kayıtlar bu cihazda kalır).`;

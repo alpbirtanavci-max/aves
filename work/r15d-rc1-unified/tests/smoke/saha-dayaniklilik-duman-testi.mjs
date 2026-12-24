@@ -147,6 +147,70 @@ try {
     await s.context.unroute(desen);
   });
 
+  await report.step('başlığı gelen ama gövdesi yavaş inen cevap süre sınırında kesilmez', async () => {
+    const sonuc = await p.evaluate(async () => {
+      const asil = window.fetch, eski = CONFIG.istekSureSiniriMs;
+      CONFIG.istekSureSiniriMs = 500;
+      window.fetch = async (url, opts) => new Response(new ReadableStream({ start(c) {
+        const t = setTimeout(() => { c.enqueue(new TextEncoder().encode('[]')); c.close(); }, 1500);
+        opts.signal?.addEventListener('abort', () => { clearTimeout(t); c.error(new DOMException('iptal', 'AbortError')); });
+      } }), { status: 200 });
+      try { await API.select('kullanici_profilleri', 'select=email'); return 'indi'; }
+      catch (e) { return 'kesildi'; }
+      finally { window.fetch = asil; CONFIG.istekSureSiniriMs = eski; }
+    });
+    assert.equal(sonuc, 'indi');
+  });
+
+  await report.step('vazgeçilen yeniden çizim sırasında gelen sunucu sürümü açık forma ulaşır', async () => {
+    // Temiz sayfa: önceki adımlardan kalan dinleyici sonucu etkilemesin.
+    await bosalt();
+    await p.reload();
+    await p.waitForSelector('#btnYeni', { timeout: 60000 });
+    await p.evaluate(id => showDenetim(id), id);
+    await p.waitForSelector('#fr65Back');
+    await bekle(1000);
+    await s.context.setOffline(true);
+    const surum = '2030-01-01T00:00:00.000Z';
+    await p.evaluate(async ({ id, surum }) => {
+      const asil = window.AVES_TEKNIK_PDF;
+      let gecikti = false;
+      window.AVES_TEKNIK_PDF = { ...asil, load: async (...a) => { gecikti = true; await new Promise(r => setTimeout(r, 800)); window.AVES_TEKNIK_PDF = asil; return asil.load(...a); } };
+      const cizim = renderDenetim();
+      await new Promise(r => setTimeout(r, 300));
+      const kayit = await DB.get('denetimler', id);
+      const onceki = kayit.updated_at;
+      kayit.updated_at = surum;
+      await DB.put('denetimler', kayit);
+      window.dispatchEvent(new CustomEvent('aves:fr65-server-version', { detail: { inspectionId: id, clientVersion: onceki, serverVersion: surum } }));
+      const input = [...document.querySelectorAll('[data-fr65-capture-key] input[type="number"][data-fr65-capture-prop="field_value"]')].find(i => !i.closest('[hidden]'));
+      input.value = '333';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await cizim;
+      if (!gecikti) throw new Error('çizim geciktirilemedi');
+    }, { id, surum });
+    await bekle(1500);
+    const beklenen = await p.evaluate(async () => (await DB.outboxAll()).filter(i => i.conditional_update).map(i => i.conditional_update.expected_updated_at));
+    assert.deepEqual(beklenen, [surum], 'form eski sürümle kaydetti');
+    await p.evaluate(() => DB.outboxAll().then(async items => { for (const i of items) await DB.outboxDel(i.seq); }));
+    await s.context.setOffline(false);
+  });
+
+  await report.step('doğrulama isteği de düşerse kayıt çakışma sayılmaz', async () => {
+    const desen = SUPABASE_ORIGIN + '/rest/v1/denetimler*';
+    await s.context.route(desen, route => {
+      const r = route.request();
+      if (r.method() === 'PATCH') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' });
+      return route.abort('internetdisconnected');
+    });
+    const sonuc = await p.evaluate(async () => {
+      try { await API.conditionalUpdate('denetimler', '33333333-3333-4333-8333-333333333333', '2026-01-01T00:00:00.000Z', { denetim_durumu: 'Devam Ediyor' }); return 'onay'; }
+      catch (e) { return e.status || 'yeniden denenecek'; }
+    });
+    await s.context.unroute(desen);
+    assert.equal(sonuc, 'yeniden denenecek');
+  });
+
   await report.step('internet yokken Çıkış oturumu silmez (yeniden giriş yapılamazdı)', async () => {
     await s.context.setOffline(true);
     await p.click('#btnLogout');
@@ -159,10 +223,11 @@ try {
     await bosalt();
     await s.context.setOffline(true);
     await p.evaluate(async id => {
-      await DB.put('fotograflar', { id: crypto.randomUUID(), denetim_id: id, sync_status: 'pending', blob: new Blob(['x']), object_path: 'x.jpg' });
+      await DB.put('fotograflar', { id: crypto.randomUUID(), denetim_id: id, sync_status: 'pending', blob: 'x', object_path: 'x.jpg' });
       await Sync.updatePill();
     }, id);
     await until(async () => (await p.locator('#veriGuvenceBar').innerText()).includes('1 fotoğraf'), 'güven çubuğu bekleyen fotoğrafı göstermiyor', 5000);
+    assert.match(await p.locator('#syncLabel').innerText(), /1 bekliyor/, 'senkron düğmesi bekleyen fotoğrafı saymıyor');
     await s.context.setOffline(false);
   });
 } finally {

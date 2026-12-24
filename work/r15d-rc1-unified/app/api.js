@@ -18,8 +18,13 @@ const API = (() => {
     const sure = url.includes('/storage/') ? 180000
       : (CONFIG.istekSureSiniriMs || ((opts.method || 'GET') === 'GET' ? 20000 : 60000));
     const denetleyici = new AbortController();
-    setTimeout(() => denetleyici.abort(), sure);
-    return fetch(url, Object.assign({}, opts, { signal: denetleyici.signal })).catch(error => {
+    const sayac = setTimeout(() => denetleyici.abort(), sure);
+    return fetch(url, Object.assign({}, opts, { signal: denetleyici.signal })).then(resp => {
+      // Cevap başladıysa bağlantı yaşıyor: büyük gövdenin yavaş inmesine ayrı, uzun süre tanınır.
+      clearTimeout(sayac);
+      setTimeout(() => denetleyici.abort(), 180000);
+      return resp;
+    }, error => {
       if (denetleyici.signal.aborted) throw new TypeError('Sunucu yanıt vermedi (süre aşımı)');
       throw error;
     });
@@ -163,15 +168,18 @@ const API = (() => {
         field !== 'updated_at' && field !== 'duzeltme_baslatildi_at' && !field.startsWith('son_degistiren_') &&
         Object.prototype.hasOwnProperty.call(patch, field)))];
       if (!fields.length) return null;
+      let current;
       try {
         const selectedFields = [...new Set([...fields, 'updated_at'])];
         const check = await authFetch(`/rest/v1/${table}?select=${encodeURIComponent(selectedFields.join(','))}&id=eq.${encodeURIComponent(id)}&limit=1`);
-        if (!check.ok) return null;
-        const current = await check.json();
-        if (!Array.isArray(current) || current.length !== 1 ||
-            !fields.every(field => ayniDeger(field, current[0][field], patch[field]))) return null;
-        return current[0];
-      } catch { return null; }
+        if (!check.ok) throw new Error(String(check.status));
+        current = await check.json();
+      } catch {
+        throw new TypeError('Güncellemenin sonucu doğrulanamadı ve cihazdaki veri korundu; yeniden denenecek.');
+      }
+      if (!Array.isArray(current) || current.length !== 1 ||
+          !fields.every(field => ayniDeger(field, current[0][field], patch[field]))) return null;
+      return current[0];
     };
     let resp;
     try {

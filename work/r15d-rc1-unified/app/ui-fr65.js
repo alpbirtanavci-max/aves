@@ -8,14 +8,10 @@
 
 async function renderFr65SahaKaydi(initialDenetim = null) {
   const girdiBaslangic = editorGirdiSayaci;
-  const oncekiDinleyici = activeFr65VersionListener;
-  const oncekiFlush = activeFr65Flush;
-  if (activeFr65VersionListener) {
-    window.removeEventListener('aves:fr65-server-version', activeFr65VersionListener);
-    activeFr65VersionListener = null;
-  }
   const d = initialDenetim || await DB.get('denetimler', currentDenetimId);
   if (!d || d.id !== currentDenetimId || !fr65SahaKaydiMi(d)) {
+    window.removeEventListener('aves:fr65-server-version', activeFr65VersionListener);
+    activeFr65VersionListener = null;
     activeFr65Flush = null;
     toast('Bu kayıt yeni B/E/H1 FR.65 saha veri akışı değil.');
     await showList();
@@ -52,7 +48,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
   }
   let ownsCaptureDraft = !!ownCaptureDraft && !captureDraftWriterConflict && inspectedCaptureDraft.kind !== 'same';
   let lastCaptureDraftTs = ownsCaptureDraft ? ownCaptureDraft.ts : null;
-  activeFr65VersionListener = event => {
+  const surumDinleyici = event => {
     const detail = event.detail || {};
     if (detail.inspectionId !== d.id || baseUpdatedAt !== detail.clientVersion) return;
     baseUpdatedAt = detail.serverVersion;
@@ -61,7 +57,8 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         localStorage, d.id, API.email, detail.clientVersion, detail.serverVersion, captureWriterId);
     }
   };
-  window.addEventListener('aves:fr65-server-version', activeFr65VersionListener);
+  // Hazırlık sırasında açık ekranın dinleyicisi de yerinde kalır; ikisi de sunucu sürümünü alır.
+  window.addEventListener('aves:fr65-server-version', surumDinleyici);
   let editVersion = 0;
   let saveTimer = null;
   let saveChain = Promise.resolve();
@@ -239,7 +236,6 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     }
     await saveChain;
   };
-  activeFr65Flush = flushCapture;
 
   const count = AVES_TEKNIK_DOSYA_FORM.countFr65Capture(normalized, d.tahrik_tipi);
   const { items: outbox, korunan: protectedCount, bekleyen: waitingCount } = await Sync.denetimSyncOzeti(d.id);
@@ -565,15 +561,18 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       ${candidateHtml}
     </section>`;
   };
-  if (currentView !== 'inspection' || currentDenetimId !== d.id) return; // geç kalan çizim başka ekranı ezmesin
-  // Çizim hazırlanırken aynı denetime yazıldıysa ekran eski veriyle değiştirilmez; açık form çalışmaya devam eder.
-  if (girdiBaslangic !== editorGirdiSayaci && app.querySelector('.screen.fr65-capture')?.dataset.denetim === String(d.id)) {
-    window.removeEventListener('aves:fr65-server-version', activeFr65VersionListener);
-    activeFr65VersionListener = oncekiDinleyici;
-    if (oncekiDinleyici) window.addEventListener('aves:fr65-server-version', oncekiDinleyici);
-    activeFr65Flush = oncekiFlush;
+  if (currentView !== 'inspection' || currentDenetimId !== d.id) { // geç kalan çizim başka ekranı ezmesin
+    window.removeEventListener('aves:fr65-server-version', surumDinleyici);
     return;
   }
+  // Çizim hazırlanırken aynı denetime yazıldıysa ekran eski veriyle değiştirilmez; açık form çalışmaya devam eder.
+  if (girdiBaslangic !== editorGirdiSayaci && app.querySelector('.screen.fr65-capture')?.dataset.denetim === String(d.id)) {
+    window.removeEventListener('aves:fr65-server-version', surumDinleyici);
+    return;
+  }
+  if (activeFr65VersionListener) window.removeEventListener('aves:fr65-server-version', activeFr65VersionListener);
+  activeFr65VersionListener = surumDinleyici;
+  activeFr65Flush = flushCapture;
   stopFr65ScrollTracking();
   activeFr65PdfObjectUrls.forEach(url => URL.revokeObjectURL(url));
   activeFr65PdfObjectUrls = [];
