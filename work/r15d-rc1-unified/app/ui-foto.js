@@ -52,7 +52,7 @@ async function fotografYukle(foto) {
   const upload = await API.authFetch(`/storage/v1/object/denetim-fotograflari/${foto.object_path}`, {
     method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: foto.blob,
   });
-  if (!upload.ok) throw new Error(`Fotoğraf yüklenemedi (${upload.status})`);
+  if (!upload.ok) throw Object.assign(new Error(`Fotoğraf yüklenemedi (${upload.status})`), { status: upload.status });
   const meta = { ...foto, blob: undefined, sync_status: undefined, deneme: undefined, sonraki_deneme: undefined };
   await API.upsert('denetim_fotograflari', meta);
   foto.blob = undefined;
@@ -92,6 +92,20 @@ async function fotograflariSirayaYukle() {
   }
 }
 
+// Sunucu tamamlanmış denetime fotoğraf kabul etmez; tamamlama gönderilmeden önce bekleyenler gider.
+// Bağlantı ya da sunucu arızasında tamamlama sırada bekler. Kalıcı ret (4xx) tamamlamayı kilitlemez.
+async function denetimFotograflariniOnceGonder(denetimId) {
+  await bekleyenFotograflariYukle();
+  const bekleyenler = (await DB.allByIndex('fotograflar', 'byDenetim', denetimId))
+    .filter(f => f.sync_status === 'pending' && f.blob && !f.deleted_at);
+  for (const foto of bekleyenler) {
+    try { await fotografYukle(foto); }
+    catch (error) {
+      if (error instanceof TypeError || !error.status || error.status >= 500) throw new TypeError('Fotoğraflar gönderilemedi; tamamlama sırada bekliyor');
+    }
+  }
+}
+
 async function fotografBlob(foto) {
   if (foto.blob) return foto.blob;
   const resp = await API.authFetch(`/storage/v1/object/authenticated/denetim-fotograflari/${foto.object_path}`, { method: 'GET' });
@@ -113,6 +127,17 @@ async function fotografDepodanSil(objectPath) {
     try { detail = await response.text(); } catch {}
     throw new Error(`Storage silme hatası (${response.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`);
   }
+}
+
+// Arşiv işaretleri. B/E/H1 kaydında yalnız bu alanlar gönderilir; aksi halde başka cihazda girilen saha verisi ezilebilir.
+async function fotografArsivIsaretle(alanlar) {
+  const kayit = await DB.get('denetimler', currentDenetimId);
+  // Takip mühendisinin bu alanları yazmasını sunucu reddeder; işaret kuyruğu tıkamasın.
+  if (!kayit || !(denetimSahibiMi(kayit) || Profile.canSeeAllInspections)) return;
+  const beklenen = kayit.updated_at;
+  Object.assign(kayit, alanlar, { updated_at: new Date().toISOString() });
+  await localWrite('denetimler', kayit, 'denetimler', fr65SahaKaydiMi(kayit)
+    ? { conditional_update: { expected_updated_at: beklenen, fields: [...Object.keys(alanlar), 'updated_at'] } } : {});
 }
 
 async function fotografSekmesi() {
@@ -212,12 +237,12 @@ async function fotografSekmesi() {
   const ciz = async () => {
     ov.innerHTML = `<div class="modal photo-modal"><div class="photo-modal-head"><h3>Fotoğraflar <span class="photo-total">${tumFotograflar.length}</span></h3><button class="close" aria-label="Kapat">×</button></div>
         <p class="photo-help"><b>Bu yönergeler sınırlayıcı bir liste değil, asgari kapsam için hatırlatmadır.</b> Genel durumu göstermek için geniş açı kullanın; tek kare yeterli değilse istediğiniz kadar fotoğraf çekin veya galeriden seçin. Farklı uygulamaları, kritik bağlantıları, kuşkulu durumları ve uygunsuzlukları ayrıca kaydedin. Uygulama fotoğrafları yorumlamaz ve uygunluk kararı vermez.</p>
-        <details class="photo-video-plan">
+        ${fr65SahaKaydiMi(denetim) ? '' : `<details class="photo-video-plan">
           <summary>🎥 İşlev testleri için video kayıt planı</summary>
           <p>Videolar bu AVES fotoğraf alanına yüklenmez. Kurumun belirlediği ayrı aktarım ve arşiv yöntemiyle saklayın; bu liste kayıt hatırlatıcısıdır, zorunlu test veya uygunluk kararı değildir.</p>
           <ul>${SAHA_KANIT_PLANI.videolar.map(item => `<li>${esc(item)}</li>`).join('')}</ul>
           <small>Kaynak statüsü: ${esc(SAHA_KANIT_PLANI.kaynak)}</small>
-        </details>
+        </details>`}
         ${tumFotograflar.length ? '<button type="button" class="btn btn-ghost photo-download-all">⇩ Tüm fotoğrafları indir</button>' : ''}
         <div class="photo-kategoriler"></div>
       </div>`;
@@ -300,13 +325,8 @@ async function fotografSekmesi() {
         link.download = `AVES_${arsivKimligi}_${arsivTarihi}_fotograflar.zip`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        const indirmeKaydi = await DB.get('denetimler', currentDenetimId);
-        if (indirmeKaydi) {
-          indirmeKaydi.fotograf_arsiv_son_indirme_at = new Date().toISOString();
-          indirmeKaydi.fotograf_arsiv_son_indirme_by = Profile.name || API.email || null;
-          indirmeKaydi.updated_at = new Date().toISOString();
-          await localWrite('denetimler', indirmeKaydi, 'denetimler');
-        }
+        await fotografArsivIsaretle({ fotograf_arsiv_son_indirme_at: new Date().toISOString(),
+          fotograf_arsiv_son_indirme_by: Profile.name || API.email || null });
         toast(`${tumFotograflar.length} fotoğraf arşivlendi`);
         if (Profile.canArchivePhotos && confirm('İndirilen fotoğraf arşivini güvenli bir yerde depoladınız mı? Depoladıysanız sunucudaki kopyaları silebilirim.')) {
           const silinecek = tumFotograflar.length;
@@ -331,14 +351,8 @@ async function fotografSekmesi() {
             }
             await fotografOnbellekYenile(currentDenetimId);
             if (!basarisiz && silinen === silinecek) {
-              const temizlemeKaydi = await DB.get('denetimler', currentDenetimId);
-              if (temizlemeKaydi) {
-                temizlemeKaydi.fotograf_arsiv_temizlendi_at = new Date().toISOString();
-                temizlemeKaydi.fotograf_arsiv_temizlendi_by = Profile.name || API.email || null;
-                temizlemeKaydi.fotograf_arsiv_temizlenen_adet = silinen;
-                temizlemeKaydi.updated_at = new Date().toISOString();
-                await localWrite('denetimler', temizlemeKaydi, 'denetimler');
-              }
+              await fotografArsivIsaretle({ fotograf_arsiv_temizlendi_at: new Date().toISOString(),
+                fotograf_arsiv_temizlendi_by: Profile.name || API.email || null, fotograf_arsiv_temizlenen_adet: silinen });
             }
             await ciz();
             toast(basarisiz ? `${silinen} fotoğraf silindi · ${basarisiz} kayıt korundu` : `${silinen} fotoğraf güvenle silindi`);

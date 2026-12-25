@@ -319,6 +319,8 @@ const Sync = (() => {
           item.attempt_count = (item.attempt_count || 0) + 1;
           item.last_attempt_at = new Date().toISOString();
           await DB.outboxPut(item);
+          if (item.table === 'denetimler' && item.rows?.[0]?.denetim_durumu === 'Çalışma Tamamlandı' &&
+              typeof denetimFotograflariniOnceGonder === 'function') await denetimFotograflariniOnceGonder(item.rows[0].id);
           if (item.op === 'delete') {
             await API.del(item.table, item.filter);
             const m = (item.filter || '').match(/id=eq\.(.+)/);
@@ -351,6 +353,7 @@ const Sync = (() => {
               'asansor_seri_no', 'denetim_adresi', 'asansor_kimlik_no', 'dosya_no',
               'duzeltme_baslatan_ad', 'butunluk_ozeti', 'butunluk_hash', 'butunluk_hesaplandi_at',
               'son_degistiren_email', 'son_degistiren_ad', 'son_degistiren_rol', 'son_degistiren_at',
+              'fotograf_arsiv_son_indirme_at', 'fotograf_arsiv_son_indirme_by', 'fotograf_arsiv_temizlendi_at', 'fotograf_arsiv_temizlendi_by', 'fotograf_arsiv_temizlenen_adet',
             ]);
             if (item.table !== 'denetimler' || rows.length !== 1 || !rows[0].id ||
                 !rows[0].denetim_form_kayitlari || rows[0].denetim_form_kayitlari.saha_veri_akisi !== 'fr65_saha_v1' ||
