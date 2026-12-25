@@ -226,14 +226,14 @@ async function showList({ arkaPlan = false } = {}) {
              <span class="pill ${tamamlandi ? 'ok' : 'total'}">${tamamlandi ? 'Saha kaydı kapatıldı' : (gozden ? 'Düzenleme açık' : 'Veri toplama sürüyor')}</span>
              ${tamamlandi && d.arsive_aktarildi_at ? '<span class="pill ok">📁 arşivde</span>' : ''}
              ${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}
-             <span class="pill cached">📱 cihazda</span>`
+             `
           : formOnly
           ? `<span class="pill total">${formStats.ozet.started}/${formStats.ozet.total} formda kayıt</span>
              <span class="pill na">Madde checklisti kullanılmıyor</span>
              <span class="pill ${tamamlandi ? 'ok' : 'total'}">${tamamlandi ? 'Çalışma tamamlandı' : (gozden ? 'Gözden geçirme' : 'Devam ediyor')}</span>
              ${tamamlandi && d.arsive_aktarildi_at ? '<span class="pill ok">📁 arşivde</span>' : ''}
              ${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}
-             <span class="pill cached">📱 cihazda</span>`
+             `
           : st
           ? `<span class="pill total">${st.ok + st.bad + st.na}/${st.toplam}</span>
              <span class="pill ok">${st.ok} uygun</span>
@@ -242,8 +242,8 @@ async function showList({ arkaPlan = false } = {}) {
              <span class="pill ${tamamlandi ? 'ok' : 'total'}">${tamamlandi ? 'Çalışma tamamlandı' : (gozden ? 'Gözden geçirme' : 'Devam ediyor')}</span>
              ${tamamlandi && d.arsive_aktarildi_at ? '<span class="pill ok">📁 arşivde</span>' : ''}
              ${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}
-             <span class="pill cached">📱 cihazda</span>`
-          : `<span class="pill na">maddeler cihazda değil — açınca iner</span>${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}`}</div>
+             `
+          : `<span class="pill na">maddeler açınca yüklenir</span>${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}`}</div>
         ${(modulG || fr65Capture)
           ? `<div class="offline-card-state ${offlineState.ready ? 'ok' : 'no'}"><b>${offlineState.ready ? '✓ Çevrimdışı çalışmaya hazır' : '⚠ Çevrimdışı çalışmaya hazır değil'}</b><small>${esc(offlineState.detail)}</small></div>`
           : '<div class="unsupported-card-note">Eski kayıt korundu; bu uygulamada açılmaz. B/E/H1 formları Form Doldurucu programında yürütülür.</div>'}`;
@@ -262,7 +262,7 @@ async function showList({ arkaPlan = false } = {}) {
     const badge = document.createElement('div');
     badge.className = `prep-badge ${eksik.length ? 'no' : 'ok'}`;
     badge.innerHTML = `<div><b>Sahaya Hazırlık · ${hazirSayi}/${hazirlikAktif.length} denetim hazır</b>` +
-      `<small>${eksik.length ? `${eksik.length} denetim çevrimdışı çalışmaya hazır değil` : 'Tüm aktif denetimler bu cihazda çevrimdışı çalışmaya hazır'}</small></div>` +
+      `<small>${eksik.length ? `${eksik.length} denetim çevrimdışı çalışmaya hazır değil` : 'Tüm aktif denetimler internetsiz çalışmaya hazır'}</small></div>` +
       (eksik.length ? '<button class="btn btn-ghost" id="prepVerifyAll">Tümünü doğrula</button>' : '');
     dl.insertBefore(badge, dl.firstChild);
     const btnPrep = document.getElementById('prepVerifyAll');

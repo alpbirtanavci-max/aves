@@ -351,7 +351,7 @@ async function denetimFormuGoster(denetimId = currentDenetimId, forceReadOnly = 
         const stats = denetimFormIstatistikleri(d);
         if (button && stats) button.textContent = `📄 Denetim Formu${stats.ozet.started ? ` · ${stats.ozet.started} formda kayıt` : ''}`;
         ov.remove();
-        toast('Denetim formu kayıtları cihaza kaydedildi');
+        toast('Denetim formu kayıtları kaydedildi');
         const rows = denetimId === currentDenetimId ? await DB.allByIndex('saha', 'byDenetim', denetimId) : [];
         if (denetimId === currentDenetimId && formOdakliDenetimMi(d, rows)) await renderDenetim();
       } catch (error) {

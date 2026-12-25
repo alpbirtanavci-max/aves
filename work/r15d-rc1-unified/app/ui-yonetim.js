@@ -331,6 +331,8 @@ async function yedekGeriYukle(paket, secilenIdler) {
     }
     const silinenler = (await DB.kvGet('deleted_ids')) || [];
     if (silinenler.includes(d.id)) await DB.kvSet('deleted_ids', silinenler.filter(x => x !== d.id));
+    // Daha önce silinmiş kaydı bilerek geri yüklemek: eşitleme onu yeniden kaldırmasın.
+    await DB.kvSet('geri_yuklenen_ids', [...new Set([...((await DB.kvGet('geri_yuklenen_ids')) || []), d.id])]);
     for (const row of AVES_YEDEK.gecmisSatirlari(paket, d.id)) await DB.put('gecmis', row);
     for (const { veri_base64: veri, ...foto } of (Array.isArray(paket.fotograflar) ? paket.fotograflar : [])) {
       if (foto.denetim_id !== d.id || !foto.id || !veri || await DB.get('fotograflar', foto.id)) continue;

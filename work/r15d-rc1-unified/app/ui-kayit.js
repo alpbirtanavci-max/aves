@@ -41,9 +41,9 @@ async function fr65OzetiniGoster(denetimId, { onClose = null } = {}) {
       const guncel = await fr65ButunlukOzetiHesapla(await DB.get('denetimler', d.id) || d);
       const sonKayit = await DB.get('denetimler', d.id) || d;
       const muhurGecerli = !!sonKayit.butunluk_hash && sonKayit.butunluk_hash === guncel.hash;
-      const senkron = sync.korunan ? `⚠ ${sync.korunan} işlem cihazda korumada`
-        : sync.bekleyen ? `Cihaza kaydedildi · ${sync.bekleyen} işlem sunucuyu bekliyor`
-        : '✓ Cihaz ve sunucu eşit';
+      const senkron = sync.korunan ? `⚠ ${sync.korunan} kayıt yedeklenmedi`
+        : sync.bekleyen ? `Yedeklenmedi · ${sync.bekleyen} kayıt`
+        : '✓ Yedeklendi';
       const el = ov.querySelector('#fr65OzetDurum');
       if (el) {
         el.className = `fr65-ozet-durum ${sync.korunan ? 'error' : (sync.bekleyen ? 'pending' : 'ok')}`;

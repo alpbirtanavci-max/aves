@@ -162,7 +162,7 @@ try {
 
   await report.step('PDF ekle (çevrimiçi) → sunucuda satır + özel depoda dosya, SHA-256 doğru, aday çıkarıldı', async () => {
     await dosya('teknik.pdf', pdfMetinli);
-    try { await until(async () => /eşitlendi/.test(await durum()), 'PDF eşitlenmedi'); }
+    try { await until(async () => /ve yedeklendi/.test(await durum()), 'PDF eşitlenmedi'); }
     catch (e) { throw new Error(`${e.message}: ${await durum()} | bildirim: ${await p.evaluate(() => (document.querySelector('.toast, #toast') || {}).textContent)} | hatalar: ${s.errors.join(' | ').slice(0, 300)}`); }
     assert.equal(T.length, 1);
     assert.equal(T[0].sha256, sha(pdfMetinli));
@@ -215,7 +215,7 @@ try {
     await p.waitForSelector('#btnYeni', { timeout: 60000 });
     await p.getByText('PDF Duman A.Ş.').first().click();
     await p.waitForSelector('#fr65TechnicalPdfCard', { timeout: 15000 });
-    assert.match(await durum(), /eşitlendi/);
+    assert.match(await durum(), /ve yedeklendi/);
   });
 
   await report.step('PDF’yi değiştir (taranmış, metinsiz) → "metin bulunamadı"; eski nesne depodan silinir', async () => {
@@ -243,7 +243,7 @@ try {
     await p.evaluate(() => AVES_TEKNIK_PDF.prepareOfflineReader().catch(() => {})); // okuyucu dosyaları çevrimdışı önbelleğe (WebKit'te yavaş olabilir)
     await offline(true);
     await dosya('cevrimdisi.pdf', pdfCevrimdisi);
-    await until(async () => /sunucu aktarımı bekliyor/.test(await durum()), 'bekleme durumu görünmedi: ' + await durum() + ' | ' + await bildirim());
+    await until(async () => /henüz yedeklenmedi/.test(await durum()), 'bekleme durumu görünmedi: ' + await durum() + ' | ' + await bildirim());
     assert.equal(T.length, 0);
     assert.equal(store.size, 0);
     const l = await yerel();
@@ -302,7 +302,7 @@ try {
     await dosya('bekleyen.pdf', pdfCevrimdisi);
     await until(async () => (await yerel())?.durum === 'pending', 'bekleyen yok: ' + JSON.stringify(await yerel()) + ' | ' + await bildirim() + ' | ' + await durum());
     const pill = await p.locator('.syncpill').first().innerText();
-    assert.match(pill, /1 bekliyor/);
+    assert.match(pill, /1 yedeklenmedi/);
     await offline(false);
     await p.evaluate(() => Sync.full());
     await until(() => T.length === 1, 'gönderilmedi');

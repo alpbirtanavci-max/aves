@@ -150,7 +150,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     const values = collectValues();
     if (valuesAreSame(values)) {
       if (ownsCaptureDraft) AVES_FORM_DRAFT_JOURNAL.clearFr65CaptureIfOwner(localStorage, d.id, API.email, lastCaptureDraftTs, captureWriterId);
-      status('✓ Değerler cihazda kayıtlı');
+      status('✓ Değerler kayıtlı');
       return;
     }
     const payload = AVES_DENETIM_FORM_SETI.normalize(normalized);
@@ -213,7 +213,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         ownsCaptureDraft = false;
         lastCaptureDraftTs = null;
         draftWarningShown = false;
-        status('✓ Cihaza kaydedildi · sunucu eşitlemesi bekleyebilir');
+        status('✓ Kaydedildi');
         refreshSyncState();
       } else {
         if (ownsCaptureDraft && !AVES_FORM_DRAFT_JOURNAL.rebaseFr65Capture(
@@ -227,7 +227,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     try { await task; }
     catch (error) {
       console.warn('FR.65 saha verisi yazılamadı; cihaz taslağı korunuyor', error);
-      status('⚠ Cihaza kayıt tamamlanmadı · taslak korunuyor');
+      status('⚠ Kayıt tamamlanmadı · taslak korunuyor');
       toast(error.message || 'FR.65 saha verisi kaydedilemedi');
       throw error;
     }
@@ -244,10 +244,10 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
   const count = AVES_TEKNIK_DOSYA_FORM.countFr65Capture(normalized, d.tahrik_tipi);
   const { items: outbox, korunan: protectedCount, bekleyen: waitingCount } = await Sync.denetimSyncOzeti(d.id);
   const localState = protectedCount
-    ? `⚠ ${protectedCount} işlem cihazda korumada · senkron incelemesi gerekiyor`
+    ? `⚠ ${protectedCount} kayıt yedeklenmedi · üstteki düğmeye dokunun`
     : waitingCount || bekleyenFoto
-      ? `✓ Cihaza kaydedildi · ${[waitingCount ? `${waitingCount} işlem` : null, bekleyenFoto ? `${bekleyenFoto} fotoğraf` : null].filter(Boolean).join(', ')} sunucu aktarımını bekliyor`
-      : '✓ Cihaz ve sunucu eşit · Bekleyen işlem yok';
+      ? `Yedeklenmedi · ${[waitingCount ? `${waitingCount} kayıt` : null, bekleyenFoto ? `${bekleyenFoto} fotoğraf` : null].filter(Boolean).join(', ')} · internet gelince kendiliğinden yedeklenir`
+      : '✓ Yedeklendi';
   const readonlyBanner = canEdit || captureDraftConflict ? '' : `<div class="readonly-banner">${d.denetim_durumu === 'Çalışma Tamamlandı'
       ? 'Saha veri kaydı kapatıldı · Yetkiniz varsa iz bırakan düzeltme ile yeniden açabilirsiniz.'
       : 'Salt okunur · Bu kayıtta değişiklik yetkiniz yok.'}</div>`;
@@ -510,11 +510,11 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     const conflict = record?.sync_status === 'conflict';
     const pending = ['pending', 'metadata_pending'].includes(record?.sync_status);
     const state = !record ? 'Bu denetime henüz PDF eklenmedi.'
-      : pendingDelete ? 'PDF silme isteği bekliyor; cihazdaki dosya aktarım tamamlanana kadar korunuyor.'
+      : pendingDelete ? 'PDF silme isteği henüz yedeklenmedi; dosya o zamana kadar duruyor.'
       : conflict ? 'PDF başka bir cihazda değişmiş olabilir. İki kopyayı da koruyor; Senkron Merkezi’nde inceleyin.'
-      : pending ? (record.uploaded_to_storage ? 'PDF yüklendi; kayıt bilgisi sunucuya aktarılmayı bekliyor.' : 'PDF cihazda güvenle saklandı; sunucu aktarımı bekliyor.')
-      : !record.blob ? 'PDF sunucuya kayıtlı; bu cihaza henüz indirilmedi.'
-      : 'PDF ve çıkarım bilgileri bu denetimle eşitlendi.';
+      : pending ? (record.uploaded_to_storage ? 'PDF yüklendi; kayıt bilgisi henüz yedeklenmedi.' : 'PDF saklandı; henüz yedeklenmedi.')
+      : !record.blob ? 'PDF yedekte; henüz indirilmedi.'
+      : 'PDF bu denetime eklendi ve yedeklendi.';
     const statusClass = conflict ? 'conflict' : (pending || pendingDelete ? 'pending' : '');
     const extractionMessage = extraction.status === 'no_text_layer'
       ? 'Bu PDF’de seçilebilir metin bulunamadı. Muhtemelen taranmış görüntüdür; OCR yapılmıyor.'
@@ -616,7 +616,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       <div class="tech-source"><b>FR.65 referanslı saha veri toplama</b><span id="fr65CaptureCount">${count.recorded}/${count.total} saha alanında veri var</span>${canEdit ? '<button type="button" class="btn btn-ghost fr65-next-empty" id="fr65NextEmpty">Sıradaki boş alana git ↓</button>' : ''}<small>Yalnız sahada görülen/ölçülen bilgiler ve bileşen kimlikleri kaydedilir; uygunluk veya belgelendirme kararı üretilmez. Önerilen akış kuyu bölümünden başlar; sabit bölüm düğmeleriyle ilerleyin.</small></div>
       ${quickNavHtml}
       ${sectionsHtml}
-      <div id="fr65CaptureSaveStatus" class="photo-help">${canEdit ? 'Alanları yazdıkça cihaza otomatik kaydedilir.' : 'Salt okunur gösterim.'}</div>
+      <div id="fr65CaptureSaveStatus" class="photo-help">${canEdit ? 'Alanları yazdıkça otomatik kaydedilir.' : 'Salt okunur gösterim.'}</div>
       <div class="fr65-capture-actions">${canEdit ? '<button class="btn btn-ghost" id="fr65SaveNow">Şimdi kaydet</button><button class="btn btn-primary" id="fr65Complete">Saha veri kaydını tamamla</button>' : '<button class="btn btn-ghost" id="fr65BackBottom">Denetimlere dön</button>'}</div>
     </div>`;
   updateSummary();
@@ -648,8 +648,8 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         const record = await AVES_TEKNIK_PDF.attach(d.id, file, teknikPdfRecord);
         refreshTeknikPdfCard(record);
         toast(record?.sync_status === 'synced'
-          ? 'PDF denetime eklendi, metin adayları cihazda çıkarıldı ve sunucuya eşitlendi'
-          : 'PDF ve metin adayları cihazda korundu; sunucu eşitlemesi bekliyor');
+          ? 'PDF denetime eklendi ve yedeklendi'
+          : 'PDF eklendi; henüz yedeklenmedi');
       } catch (error) {
         console.warn('Teknik dosya PDF eklenemedi; FR.65 verileri korundu', error);
         toast(error.message || 'PDF eklenemedi; mevcut saha verileri korundu');
@@ -871,7 +871,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       const nextKey = button.dataset.fr65NextKey;
       if (!nextKey) {
         toast(progress.recorded === progress.total
-          ? `${section?.title || 'Bölüm'} tamamlandı ve cihaza kaydedildi`
+          ? `${section?.title || 'Bölüm'} tamamlandı ve kaydedildi`
           : `${section?.title || 'Bölüm'} kaydedildi; boş alanları daha sonra tamamlayabilirsiniz`);
         return;
       }
@@ -898,7 +898,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       await fotografSekmesi();
     } catch (error) {
       console.warn('Fotoğraf ekranı açılamadı', error);
-      toast('Fotoğraf ekranı açılamadı; yazdıklarınız cihazda duruyor');
+      toast('Fotoğraf ekranı açılamadı; yazdıklarınız duruyor');
     } finally { button.disabled = false; }
   };
   const backBottom = document.getElementById('fr65BackBottom');
@@ -936,7 +936,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       });
       baseUpdatedAt = latest.updated_at;
       Object.assign(d, yeni);
-      status('✓ Künye cihaza kaydedildi · sunucu eşitlemesi bekleyebilir');
+      status('✓ Künye kaydedildi');
       refreshSyncState();
     });
     saveChain = task.catch(() => undefined);
@@ -1012,9 +1012,9 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     if (!syncText) {
       if (!recordAvailable) syncText = 'Cihazdaki kayıt okunamadı; bu çıktı için kayıt ve sunucu aktarım durumu doğrulanamadı.';
       else if (!sameStoredValues) syncText = 'Ekrandaki değerler cihazdaki kayıtlı FR.65 verisiyle eşleşmiyor; bu çıktının aktarım durumu doğrulanamadı.';
-      else if (syncStatus === 'protected') syncText = `${syncSummary.korunan} işlem cihazda korumada; sunucuya aktarım inceleme gerektiriyor.`;
-      else if (syncStatus === 'pending') syncText = `Cihaza kaydedildi; ${syncSummary.bekleyen} işlem sunucu aktarımını bekliyor.`;
-      else if (syncStatus === 'synced') syncText = 'Cihaz ve sunucu eşit; bekleyen FR.65 aktarımı yok.';
+      else if (syncStatus === 'protected') syncText = `${syncSummary.korunan} kayıt yedeklenmedi.`;
+      else if (syncStatus === 'pending') syncText = `Yedeklenmedi; ${syncSummary.bekleyen} kayıt yedeklenmeyi bekliyor.`;
+      else if (syncStatus === 'synced') syncText = 'Yedeklendi.';
       else syncText = 'Senkron durumu okunamadı; bu çıktı için sunucu eşitliği doğrulanamadı.';
     }
     const total = AVES_TEKNIK_DOSYA_FORM.countFr65Capture(
@@ -1159,7 +1159,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         draftWarningShown = true;
         toast('Taslak cihaz günlüğüne yazılamadı; alanı kaydetmek için bağlantı durumunu kontrol edin');
       }
-      status('Taslak cihaz günlüğünde · kaydetme bekleniyor…');
+      status('Kaydetme bekleniyor…');
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         saveTimer = null;

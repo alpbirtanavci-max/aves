@@ -374,10 +374,10 @@ async function showOzet() {
       ${durum === 'Çalışma Tamamlandı' ? `<div class="integrity-card ok"><b>Sonuç özeti</b><small>${currentIntegrity.summary.uygun} Uygun · ${currentIntegrity.summary.uygun_degil} Uygun Değil · ${currentIntegrity.summary.uygulanmaz} Uygulanmaz</small></div>` : ''}
       <div class="integrity-card ${integrityMatches ? 'ok' : 'pending'}"><b>${integrityMatches ? '✓ Bütünlük özeti doğrulandı' : 'Bütünlük özeti henüz kesinleşmedi'}</b><small>${d.butunluk_hash ? esc(d.butunluk_hash.slice(0,16)) + '…' : 'Çalışma tamamlanınca parmak izi kaydedilir'} · ${currentIntegrity.summary.uygun}/${rows.length} uygun · ${currentIntegrity.summary.uygun_degil} uygun değil · ${currentIntegrity.summary.uygulanmaz} uygulanmaz</small></div>
       <div class="local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length ? 'pending' : 'ok')}">${protectedSync
-        ? `⚠ ${protectedSync} yerel işlem ${conflictSync ? 'çakışma/yetki' : 'yetki'} incelemesinde; hiçbir kayıt silinmedi`
+        ? `⚠ ${protectedSync} kayıt yedeklenmedi; hiçbir kayıt silinmedi`
         : inspectionOutbox.length
-          ? `✓ Tüm yanıtlar cihazda · ${inspectionOutbox.length} işlem sunucu aktarımı bekliyor`
-          : '✓ Tüm yanıtlar cihazda · Sunucuyla tamamen eşitlendi'}</div>
+          ? `Yedeklenmedi · ${inspectionOutbox.length} kayıt · internet gelince kendiliğinden yedeklenir`
+          : '✓ Yedeklendi'}</div>
       ${denetimFormDurumu ? `<div class="integrity-card"><b>Denetim Formu · Modül ${denetimFormDurumu.modul}</b><small>${denetimFormDurumu.ozet.started} formda veri kaydı var; bu sayı tamamlanma veya uygunluk göstergesi değildir.</small><button type="button" class="btn btn-ghost" id="ozDenetimFormu">Denetim formunu aç</button></div>` : ''}
       ${kapanis}
       <div class="oz-hazir ${eksikSeriler.length ? 'no' : 'ok'}">${eksikSeriler.length

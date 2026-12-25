@@ -119,11 +119,11 @@ const checks = [];
 const test = (name, condition) => checks.push({ name, ok: !!condition });
 
 test('index.html satır içi olay işleyicisi içermez (CSP script-src self engeller)', !/\son[a-z]+="/.test(index) && app.includes("getElementById('syncPill').onclick"));
-test('index R15D rc3.22.11 sürümü', index.includes('R15D-RC3.22.11</b>'));
-test('app R15D rc3.22.11 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.11'"));
-test('service worker rc3.22.11 cache', sw.includes("aves-saha-r15d-rc32211'"));
+test('index R15D rc3.22.11 sürümü', index.includes('R15D-RC3.22.12</b>'));
+test('app R15D rc3.22.11 sürümü', app.includes("const APP_VERSION = 'R15D-rc3.22.12'"));
+test('service worker rc3.22.11 cache', sw.includes("aves-saha-r15d-rc32212'"));
 test('service worker sayfa sürüm işareti index ile aynı', index.includes(`${/const SURUM = '([^']+)'/.exec(sw)?.[1]}</b>`));
-test('uygulama manifesti rc3.22.11 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.11"'));
+test('uygulama manifesti rc3.22.11 sürümüyle tutarlı', manifest.includes('"version": "R15D-rc3.22.12"'));
 test('native SQLite yedeği cihazda şifreli; oturum ve denetim verisi açık saklanmaz', nativeConfig.includes('"iosIsEncryption": true') && nativeConfig.includes('"androidIsEncryption": true') && app.includes("'denetimler', 'saha', 'kutuphane', 'gecmis', 'kv'"));
 test('iOS günlüğü cihaz yedeğine girmez (anahtar da eşitlenmez)', nativeConfig.includes('"iosExcludeFromBackup": true'));
 test('native açılış, IndexedDB kayıtları boşsa şifreli SQLite görüntüsünden geri kurar', app.includes('await ensureNativeSnapshots()') && app.includes('await restoreNativeSnapshots()') && app.includes('rebuildNativeOutbox'));
@@ -379,28 +379,28 @@ vm.runInNewContext(fs.readFileSync(path.join(appDir, 'veri-guvence.js'), 'utf8')
 const VG = vgCtx.AVES_VERI_GUVENCE;
 const dk = n => n * 60 * 1000;
 test('veri güvencesi: bekleyen yok → yeşil; doğrulama kanıtı varsa saatiyle “Sunucuda doğrulandı”',
-  VG.durum({ bekleyen: 0 }).seviye === 'guvende' && /Tüm işlemler sunucuya gönderildi/.test(VG.durum({ bekleyen: 0 }).baslik) &&
-  /Sunucuda doğrulandı/.test(VG.durum({ dogrulama: { ok: true, at: '2026-11-15T10:30:00Z' } }).baslik));
+  VG.durum({ bekleyen: 0 }).seviye === 'guvende' && /Yedeklendi/.test(VG.durum({ bekleyen: 0 }).baslik) &&
+  /Yedeklendi/.test(VG.durum({ dogrulama: { ok: true, at: '2026-11-15T10:30:00Z' } }).baslik));
 test('veri güvencesi: çevrimiçi ve eşik dolmadıysa “gönderiliyor”, eşikten sonra kırmızı uyarı (kaç dakikadır) + Şimdi gönder eylemi',
   VG.durum({ bekleyen: 2, enEskiMs: dk(2) }).seviye === 'bekliyor' &&
-  (() => { const u = VG.durum({ bekleyen: 2, enEskiMs: dk(15) }); return u.seviye === 'uyari' && /SUNUCUDA DEĞİL/.test(u.baslik) && /15 dk/.test(u.baslik) && u.eylem === 'gonder'; })() &&
+  (() => { const u = VG.durum({ bekleyen: 2, enEskiMs: dk(15) }); return u.seviye === 'uyari' && /YEDEKLENMEDİ/.test(u.baslik) && /15 dk/.test(u.baslik) && u.eylem === 'gonder'; })() &&
   VG.durum({ bekleyen: 1, enEskiMs: 5, esikMs: 1 }).seviye === 'uyari');
 test('veri güvencesi: çevrimdışı → “yalnızca bu cihazda”; korunan (reddedilen) kayıt → sorun; eski bekleme gün olarak yazılır',
-  (() => { const c = VG.durum({ bekleyen: 3, cevrimici: false, enEskiMs: dk(1) }); return c.seviye === 'cevrimdisi' && /yalnızca bu cihazda/.test(c.baslik); })() &&
+  (() => { const c = VG.durum({ bekleyen: 3, cevrimici: false, enEskiMs: dk(1) }); return c.seviye === 'cevrimdisi' && /yedeklenmedi/.test(c.baslik); })() &&
   VG.durum({ bekleyen: 5, korunan: 1 }).seviye === 'sorun' &&
   /30 gün/.test(VG.durum({ bekleyen: 46, enEskiMs: 30 * 24 * 60 * dk(1) }).baslik));
 test('veri güvencesi: fotoğraf ve teknik PDF de “sunucuda değil” sayılır; kalıcı depo izni yoksa not düşer; doğrulama farkı sorun',
   /2 fotoğraf/.test(VG.durum({ bekleyenFoto: 2, enEskiMs: dk(1) }).baslik) && /1 teknik PDF/.test(VG.durum({ bekleyenPdf: 1, enEskiMs: dk(1) }).baslik) &&
   /kalıcı saklama izni/.test(VG.durum({ kalicidepo: false }).detay) &&
-  VG.durum({ dogrulama: { ok: false, farklar: ['3 madde sunucuda yok'] } }).seviye === 'sorun');
+  VG.durum({ dogrulama: { ok: false, farklar: ['3 madde yedeklenmemiş'] } }).seviye === 'sorun');
 test('veri güvencesi: karşılaştırma — aynı veri ok; eksik/fazla madde, farklı sonuç, farklı durum ve form farkı yakalanır; saat damgası farkı yok sayılır',
   (() => {
     const yerel = { durum: 'Devam Ediyor', maddeler: [{ madde_id: 'a', durum: 'Uygun' }, { madde_id: 'b', durum: null }], formlar: { FR65: { values: { x: 1 }, updated_at: 'A' } } };
     const ayni = { durum: 'Devam Ediyor', maddeler: [{ madde_id: 'b', durum: null }, { madde_id: 'a', durum: 'Uygun' }], formlar: { FR65: { updated_at: 'B', values: { x: 1 } } } };
     const fark = (degisim) => VG.karsilastir(yerel, { ...ayni, ...degisim });
     return VG.karsilastir(yerel, ayni).ok === true && VG.karsilastir(yerel, null).ok === false &&
-      fark({ maddeler: [{ madde_id: 'a', durum: 'Uygun' }] }).farklar.some(f => /1 madde sunucuda yok/.test(f)) &&
-      fark({ maddeler: [...ayni.maddeler, { madde_id: 'c', durum: null }] }).farklar.some(f => /yalnız sunucuda/.test(f)) &&
+      fark({ maddeler: [{ madde_id: 'a', durum: 'Uygun' }] }).farklar.some(f => /1 madde yedeklenmemiş/.test(f)) &&
+      fark({ maddeler: [...ayni.maddeler, { madde_id: 'c', durum: null }] }).farklar.some(f => /yalnız yedekte/.test(f)) &&
       fark({ maddeler: [{ madde_id: 'a', durum: 'Olumsuz bulgu' }, { madde_id: 'b', durum: null }] }).farklar.some(f => /sonucu farklı/.test(f)) &&
       fark({ durum: 'Gözden Geçirme' }).ok === false && fark({ formlar: { FR65: { values: { x: 2 } } } }).farklar.some(f => /Form verileri/.test(f));
   })());
@@ -488,13 +488,13 @@ test('4 kopyalanmış inspectionOutbox filtresi tek Sync.denetimSyncOzeti yardı
 test('Senkron Merkezi denetime göre gruplar + "Şimdi senkronize et" + çakışma açıklaması',
   app.includes('<h3>Senkron Merkezi</h3>') &&
   app.includes("id=\"syncCenterNow\"") &&
-  app.includes('Çakışma kayıtları siz seçmeden gönderilmez'));
+  app.includes('Siz seçmeden hiçbiri değiştirilmez'));
 test('kapanış öncesi özet veri güvenini ayrı satırlarda gösterir: seri kaydı, çevrimdışı hazırlık, aktarım ve fotoğraf',
   app.includes('Kapanış öncesi denetim özeti') &&
   app.includes('AVES_KAPANIS_GUVEN_OZETI.kartlar') && index.includes('src="kapanis-guven-ozeti.js"') &&
   app.includes('cevrimdisiHazirlikDurumu(d, rows)') &&
   closureSummaryJs.includes('Bu cihaz çevrimdışı kullanıma hazır') &&
-  closureSummaryJs.includes('Cihaz ve sunucu kayıtları eşit') &&
+  closureSummaryJs.includes('✓ Yedeklendi') &&
   closureSummaryJs.includes('Fotoğraf aktarımı tamam') &&
   app.includes('kapanisOzetiniGoster') && app.includes('kapanisOzetiOnaylandi'));
 test('kapanıştaki korunan aktarım uyarısı error integrity-card stiliyle görünür',
@@ -682,8 +682,8 @@ test('uygulama sürümü değişince cihaz yeniden doğrulanıyor', app.includes
 test('hazırlık madde kümesi hashini cihazda yeniden doğruluyor', app.includes('itemSetHash !== marker.item_set_hash'));
 test('başarısız yeni kontrol eski hazır işaretine güvenmiyor', app.includes('Yeni kontrol tamamlanana kadar önceki cihaz işaretine güvenilmez'));
 test('offline hazırlık alanları migration içinde', migration.includes('offline_hazir_at timestamptz') && migration.includes('expected_item_set_hash text'));
-test('denetim bazında cihaz/sunucu durumu gösteriliyor', app.includes('✓ Cihaza kaydedildi') && app.includes('işlem sunucu aktarımı bekliyor'));
-test('kapanış ekranı yerel kopyanın korunduğunu gösteriyor', app.includes('Tüm yanıtlar cihazda'));
+test('denetim bazında cihaz/sunucu durumu gösteriliyor', app.includes('✓ Yedeklendi') && app.includes('Yedeklenmedi · '));
+test('kapanış ekranı yerel kopyanın korunduğunu gösteriyor', app.includes("'✓ Yedeklendi'"));
 test('yerel yazımdan sonra denetim sayacı anında güncelleniyor', app.includes('await UI.refreshSyncState()') && app.includes('async function refreshSyncState()'));
 test('son açık madde cihazda hatırlanıyor', app.includes('async function rememberPosition') && app.includes('last_position_'));
 test('denetim yeniden açıldığında son konum yükleniyor', app.includes('const savedPosition = await DB.kvGet'));
@@ -2006,7 +2006,7 @@ test('FR.65 çıktı tasarımı: ölçüler taranabilir, bileşen tablosu sıkı
     syncText: 'Bu çıktı doğrulanamadı', surum: 'R15D-test', olusturuldu: 'x' });
   return html.includes('class="cards"') && html.includes('2 450<small>cm</small>') && html.includes('Kuyu genişliği') &&
     html.includes('<table class="t">') && html.includes('Montanari') && html.includes('class="r note"') && html.includes('<p>Not &lt;script&gt;') &&
-    html.includes('✓ Saha kaydı kapatıldı') && html.includes('✓ Cihaz ve sunucu eşitlendi') && html.includes('✓ Saha verisi mührü geçerli') &&
+    html.includes('✓ Saha kaydı kapatıldı') && html.includes('✓ Yedeklendi') && html.includes('✓ Saha verisi mührü geçerli') &&
     html.includes('width:50%') && html.includes('Firma &lt;b&gt;X&lt;/b&gt;') && !html.includes('<script>alert') &&
     html.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && html.includes("url('http://x/fonts/Montserrat-latin-ext.woff2')") &&
     html.includes('FR.65 · SAHA VERİ ÖZETİ') && html.includes('Denetim künyesi') &&
@@ -2017,7 +2017,7 @@ test('FR.65 çıktı tasarımı: ölçüler taranabilir, bileşen tablosu sıkı
     html.includes('AVES · SAHA DENETİM · ÜB.FR.65 SAHA VERİ ÖZETİ') &&
     html.includes('Mühür, cihazdaki FR.65 saha değerleri') &&
     cautiousHtml.includes('Senkron durumu doğrulanamadı') && cautiousHtml.includes('Mühür ekrandaki değerleri kapsamıyor') &&
-    !cautiousHtml.includes('Sunucu aktarımı bekliyor') && !cautiousHtml.includes('Saha verisi mührü geçerli') &&
+    !cautiousHtml.includes('Yedeklenmedi') && !cautiousHtml.includes('Saha verisi mührü geçerli') &&
     fr65Cikti.splitUnit('Hız (m/s)').unit === 'm/s' &&
     app.includes("'./fr65-cikti.js'") && sw.includes("'./fr65-cikti.js'") && index.includes('<script src="fr65-cikti.js"></script>');
 })());

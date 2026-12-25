@@ -562,6 +562,43 @@ try {
     await temizle();
   });
 
+  await report.step('yönetici silmiş denetim, bekleyen değişikliği olsa da telefondan kendiliğinden kalkar', async () => {
+    await temizle();
+    const sil = 'dddddddd-0000-4000-8000-000000000001', kalir = 'dddddddd-0000-4000-8000-000000000002';
+    await offline(true);
+    await p.evaluate(async ([asil, ids]) => {
+      const ornek = await DB.get('denetimler', asil);
+      for (const yeni of ids) await DB.put('denetimler', { ...ornek, id: yeni, musteri_unvani: 'Silinen ' + yeni.slice(-1) });
+      await DB.outboxAdd({ op: 'upsert', table: 'denetimler', rows: [{ ...ornek, id: ids[0] }], inspection_id: ids[0], ts: Date.now() });
+    }, [id, [sil, kalir]]);
+    s.fake.state.silinen = [sil];
+    await offline(false);
+    await until(async () => {
+      await p.evaluate(() => Sync.full());
+      return p.evaluate(async sil => !(await DB.get('denetimler', sil)) && !(await DB.outboxAll()).some(i => i.inspection_id === sil), sil);
+    }, 'silinen denetim telefonda kaldı', 30000);
+    assert.ok(!sunucu.some(r => r.id === sil), 'silinen denetim sunucuya geri yazıldı');
+    assert.ok(await p.evaluate(k => DB.get('denetimler', k), kalir), 'silinmemiş (henüz yedeklenmemiş) kayıt da kaldırıldı');
+    await p.evaluate(k => DB.deleteInspectionLocal(k), kalir);
+  });
+
+  await report.step('yedekten bilerek geri yüklenen kayıt, sunucuda "silinmiş" görünse de kaldırılmaz', async () => {
+    const geri = 'dddddddd-0000-4000-8000-000000000003';
+    await offline(true);
+    await p.evaluate(async ([asil, geri]) => {
+      const ornek = await DB.get('denetimler', asil);
+      await DB.put('denetimler', { ...ornek, id: geri, musteri_unvani: 'Geri yüklenen' });
+      await DB.kvSet('geri_yuklenen_ids', [geri]);
+    }, [id, geri]);
+    s.fake.state.silinen = [geri];
+    await offline(false);
+    await p.evaluate(() => Sync.full());
+    await bosalt();
+    assert.ok(await p.evaluate(k => DB.get('denetimler', k), geri), 'geri yüklenen kayıt kaldırıldı');
+    await p.evaluate(k => DB.deleteInspectionLocal(k), geri);
+    s.fake.state.silinen = [];
+  });
+
   await report.step('sayfa hatası yok', async () => {
     // WebKit, sayfa değişirken yarıda kalan isteği kodda yakalansa da hata olarak bildirir (arka plan fotoğraf listesi).
     const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource|rest\/v1\/denetim_fotograflari\?.*access control checks/.test(e));

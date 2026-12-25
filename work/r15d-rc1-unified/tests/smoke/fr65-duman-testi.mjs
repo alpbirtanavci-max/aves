@@ -146,7 +146,7 @@ async function runModule(browser, appUrl, modul, persona, report) {
     assert.equal(await popup.evaluate(() => document.documentElement.classList.contains('big-text')), true, 'büyük yazı açılmadı');
     await popup.click('#aves-big');
     assert.equal(await popup.evaluate(() => document.documentElement.classList.contains('big-text')), false, 'büyük yazı kapanmadı');
-    const syncStates = ['Cihaz ve sunucu eşitlendi', 'Sunucu aktarımı bekliyor', 'Sunucu aktarımı incelemede', 'Senkron durumu doğrulanamadı'];
+    const syncStates = ['✓ Yedeklendi', 'Yedeklenmedi', 'Yedeklenemedi', 'Senkron durumu doğrulanamadı'];
     assert.ok(syncStates.some(state => text.includes(state)), 'çıktıda açık senkron durumu yok');
     const printCss = await popup.locator('style').innerText();
     assert.ok(printCss.includes('@top-left') && printCss.includes('counter(page)') && printCss.includes('counter(pages)'), 'A4 yinelenen başlık/sayfa numarası yok');
@@ -315,7 +315,7 @@ async function runModule(browser, appUrl, modul, persona, report) {
     assert.ok(text.includes('Denetim Özeti') && text.includes(seri), 'özet başlık/seri yok');
     assert.ok(text.includes(typed), 'özet girilen saha verisini içermiyor');
     assert.ok(!text.includes('GSM modülü'), 'boş GSM satırı özette görünmemeli');
-    await until(async () => (await p.locator('#fr65OzetDurum').innerText()).includes('Cihaz ve sunucu eşit'), 'özette senkron durumu görünmüyor');
+    await until(async () => (await p.locator('#fr65OzetDurum').innerText()).includes('✓ Yedeklendi'), 'özette senkron durumu görünmüyor');
     await until(() => serverRecord(s).denetim_durumu === 'Çalışma Tamamlandı' && /^[0-9a-f]{64}$/.test(serverRecord(s).butunluk_hash || ''), 'tamamlanma / mühür sunucuda yok');
     assert.equal(serverRecord(s).butunluk_ozeti.tur, 'fr65_saha_v1');
     assert.ok((await p.locator('#fr65OzetDurum').innerText()).includes('mühür geçerli'));

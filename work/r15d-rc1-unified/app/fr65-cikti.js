@@ -81,9 +81,9 @@
 
   function syncLabel(status) {
     return ({
-      synced: '✓ Cihaz ve sunucu eşitlendi',
-      pending: 'Sunucu aktarımı bekliyor',
-      protected: 'Sunucu aktarımı incelemede',
+      synced: '✓ Yedeklendi',
+      pending: 'Yedeklenmedi',
+      protected: 'Yedeklenemedi',
       unknown: 'Senkron durumu doğrulanamadı',
     })[status] || 'Senkron durumu doğrulanamadı';
   }

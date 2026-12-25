@@ -35,7 +35,7 @@ async function registerServiceWorkerWithUpdateChoice() {
     banner.id = 'swUpdateBanner';
     banner.className = 'update-banner';
     banner.setAttribute('role', 'status');
-    banner.innerHTML = `<span><b>Yeni uygulama sürümü hazır</b>Açık çalışma cihazda korunur. Güncellemeyi uygun olduğunuzda uygulayın.</span>
+    banner.innerHTML = `<span><b>Yeni uygulama sürümü hazır</b>Açık çalışmanız korunur. Güncellemeyi uygun olduğunuzda uygulayın.</span>
       <button type="button" class="update-later">Sonra</button>
       <button type="button" class="update-now">Şimdi güncelle</button>`;
     banner.querySelector('.update-later').onclick = () => banner.remove();

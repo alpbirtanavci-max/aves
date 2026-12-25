@@ -196,13 +196,13 @@ async function renderDenetim() {
           <small>Kaynak statüsü: ${esc(SAHA_KANIT_PLANI.kaynak)}. Bu hatırlatma şirketin onaylı risk analizi ve güvenli çalışma prosedürünün yerini almaz.</small>
         </aside>` : ''}
         <div class="offline-ready ${offlineState.ready ? 'ok' : 'pending'}"><b>${offlineState.ready
-          ? '✓ Bu cihaz çevrimdışı çalışmaya hazır'
-          : '⚠ Bu cihaz çevrimdışı çalışmaya hazır değil'}</b><small>${esc(offlineState.detail)}</small></div>
+          ? '✓ İnternetsiz çalışmaya hazır'
+          : '⚠ İnternetsiz çalışmaya hazır değil'}</b><small>${esc(offlineState.detail)}</small></div>
         <div class="local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length || fotografBekleyenSayisi ? 'pending' : 'ok')}" id="localSyncState">${protectedSync
-          ? `⚠ ${protectedSync} işlem cihazda korumada · ${conflictSync ? 'Çakışma veya yetki' : 'Yetki'} incelemesi gerekiyor`
+          ? `⚠ ${protectedSync} kayıt yedeklenmedi · üstteki düğmeye dokunun`
           : waitingSync || fotografBekleyenSayisi
-            ? `✓ Cihaza kaydedildi · ${[waitingSync ? `${waitingSync} işlem` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} sunucu aktarımı bekliyor`
-            : '✓ Cihaz ve sunucu eşit · Bekleyen işlem yok'}</div>
+            ? `Yedeklenmedi · ${[waitingSync ? `${waitingSync} kayıt` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} · internet gelince kendiliğinden yedeklenir`
+            : '✓ Yedeklendi'}</div>
         ${formOnly
           ? `<div class="form-record-progress"><b>${denetimFormDurumu.ozet.started}/${denetimFormDurumu.ozet.total} formda veri kaydı var</b><small>Bu sayaç kayıt varlığını gösterir; form tamlığı veya uygunluk değerlendirmesi değildir.</small></div>`
           : `<div class="progressbar"><div style="width:${rows.length ? done/rows.length*100 : 0}%"></div></div>

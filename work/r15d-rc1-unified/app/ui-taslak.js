@@ -12,10 +12,10 @@ async function refreshSyncState() {
   const { items: inspectionOutbox, cakisma: conflictSync, korunan: protectedSync, bekleyen: waitingSync } = await Sync.denetimSyncOzeti(currentDenetimId);
   element.className = `local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length || fotografBekleyenSayisi ? 'pending' : 'ok')}`;
   element.textContent = protectedSync
-    ? `⚠ ${protectedSync} işlem cihazda korumada · ${conflictSync ? 'Çakışma veya yetki' : 'Yetki'} incelemesi gerekiyor`
+    ? `⚠ ${protectedSync} kayıt yedeklenmedi · üstteki düğmeye dokunun`
     : waitingSync || fotografBekleyenSayisi
-      ? `✓ Cihaza kaydedildi · ${[waitingSync ? `${waitingSync} işlem` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} sunucu aktarımı bekliyor`
-      : '✓ Cihaz ve sunucu eşit · Bekleyen işlem yok';
+      ? `Yedeklenmedi · ${[waitingSync ? `${waitingSync} kayıt` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} · internet gelince kendiliğinden yedeklenir`
+      : '✓ Yedeklendi';
 }
 
 function gorselDosyalari(referans) {
