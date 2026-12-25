@@ -681,7 +681,7 @@ try {
     await p.waitForSelector('#fr65Back');
     await offline(true);
     await p.evaluate(async k => {
-      await DB.put('fotograflar', { id: 'dddddddd-0000-4000-8000-0000000000f1', denetim_id: k, sync_status: 'pending', mime_type: 'image/png', blob: new Blob(['x']) });
+      await DB.put('fotograflar', { id: 'dddddddd-0000-4000-8000-0000000000f1', denetim_id: k, sync_status: 'pending', mime_type: 'image/png' });
       await fr65OzetiniGoster(k);
     }, id);
     await until(async () => /Yedeklenmedi.*fotoğraf/.test(await p.locator('#fr65OzetDurum').textContent()), 'özet bekleyen fotoğrafı göstermiyor');
