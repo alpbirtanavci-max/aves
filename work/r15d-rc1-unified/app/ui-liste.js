@@ -150,7 +150,7 @@ async function showList({ arkaPlan = false } = {}) {
       <div id="dlist">${denetimler.length ? '' : '<div class="empty">Görüntüleyebileceğiniz denetim yok.<br>Denetçiler yalnızca kendi denetimlerini görür.</div>'}</div>
       <div class="empty hidden" id="listNoResult">Arama ölçütlerine uyan denetim bulunamadı.</div>
       <div id="erisimPanel"></div>
-      <div class="backup-bar"><button type="button" class="backup-link" id="btnYedekSec">💾 Yedek al…</button><button type="button" class="backup-link" id="btnYedekGeri">📂 Yedekten geri yükle…</button><button type="button" class="backup-link" id="btnTanilama">🩺 Tanılama bilgisini paylaş</button>${Profile.canSeeAllInspections ? '<button type="button" class="backup-link" id="btnCihazDurum">📡 Cihaz senkron durumları</button>' : ''}</div>
+      <div class="backup-bar"><button type="button" class="backup-link" id="btnYedekSec">💾 Yedek al…</button><button type="button" class="backup-link" id="btnYedekGeri">📂 Yedekten geri yükle…</button><button type="button" class="backup-link" id="btnTanilama">🩺 Tanılama bilgisini paylaş</button>${Profile.canSeeAllInspections ? '<button type="button" class="backup-link" id="btnCihazDurum">📡 Telefon yedekleme durumları</button>' : ''}</div>
       <div class="about-note">Bu uygulama saha kontrol yardımcısıdır; resmi muayene formu veya rapor yerine geçmez.</div>
     </div>`;
   app.style.pointerEvents = '';
@@ -197,7 +197,7 @@ async function showList({ arkaPlan = false } = {}) {
     const fr65Stats = fr65Capture ? fr65SahaIstatistigi(d) : null;
     const offlineState = (modulG || fr65Capture)
       ? await cevrimdisiHazirlikDurumu(d, denetimRows)
-      : { ready: false, detail: 'Saha verisi cihazda yerel olarak saklanır; çevrimdışı yazılabilir.' };
+      : { ready: false, detail: 'Saha verisi internetsiz de yazılabilir.' };
     const canEdit = supported && canEditDenetim(d);
     const tamamlandi = d.denetim_durumu === 'Çalışma Tamamlandı';
     const gozden = d.denetim_durumu === 'Gözden Geçirme';
@@ -439,7 +439,7 @@ async function takipDenetimiOlustur(kaynak) {
     throw new Error('Bu uygulamada yalnız Modül G denetimlerine bağlı takip kaydı oluşturulabilir');
   }
   const kaynakRows = (await DB.allByIndex('saha', 'byDenetim', kaynak.id)).sort(siraKarsilastir);
-  if (!kaynakRows.length) throw new Error('Önceki denetimin maddeleri bu cihazda bulunmuyor');
+  if (!kaynakRows.length) throw new Error('Önceki denetimin maddeleri henüz inmemiş');
   if (!canStartFollowup(kaynak, kaynakRows)) throw new Error('Takip denetimi oluşturma yetkiniz yok');
   const takipKaynakRows = kaynakRows;
 
@@ -612,7 +612,7 @@ function showFr65OnayEkrani(f) {
       // Çevrimiçiyken yeni kaydın sunucu sürümü eşlenene kadar (en çok 5 sn) bekle; kullanıcı hemen
       // seri no / alan girerse ilk düzenleme yanlış sürüme dayanıp çakışma vermesin.
       if (navigator.onLine && API.loggedIn) {
-        button.textContent = 'Sunucuya kaydediliyor…';
+        button.textContent = 'Kaydediliyor…';
         try { await Promise.race([Sync.pushOutbox(), new Promise(resolve => setTimeout(resolve, 5000))]); }
         catch (error) { console.warn('Yeni FR.65 kaydı hemen senkronlanamadı; arka planda denenecek', error.message); }
       }
@@ -729,7 +729,7 @@ async function olusturFr65Kaydi(f) {
   };
   if (f.demo) await AVES_DEMO.kaydet(d.id); // demo: ilk yazmadan ÖNCE işaretlenir; sunucuya hiç gitmez
   await localWrite('denetimler', d, 'denetimler', { insert_only: true });
-  toast('FR.65 saha veri kaydı cihazda oluşturuldu');
+  toast('FR.65 saha veri kaydı oluşturuldu');
   return d.id;
 }
 

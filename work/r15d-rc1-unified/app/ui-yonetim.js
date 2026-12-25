@@ -80,7 +80,7 @@ async function yedekPaketiOlustur(idler, { tumDosyalar = false } = {}) {
     ...(teknikPdf.length ? { teknik_pdf: teknikPdf } : {}),
     olusturuldu: new Date().toISOString(), uygulama: APP_VERSION,
     olusturan: Profile.email || API.email || null,
-    not: 'Yalnız sunucuya henüz gönderilmemiş fotoğraflar bu yedeğe dahildir; gönderilenler sunucudadır.',
+    not: 'Yalnız henüz yedeklenmemiş fotoğraflar bu dosyaya girer; diğerleri zaten yedekte.',
     fotograf_sayisi: fotografSayisi, fotograflar,
     denetimler, saha_kontrol: saha, gecmis, bekleyen_senkron: bekleyen,
   };
@@ -92,9 +92,9 @@ async function yedekPaketiOlustur(idler, { tumDosyalar = false } = {}) {
 async function tamamlamaOncesiGuvence(denetimId) {
   const sonuc = await Sync.tamamlamaGuvencesi(denetimId);
   if (sonuc.devam) return true;
-  const onay = confirm(`Veriler sunucuda doğrulanamadı: ${sonuc.neden}.
+  const onay = confirm(`Yedek doğrulanamadı: ${sonuc.neden}.
 
-Veri cihazınızda duruyor. Tamamlamadan önce bu denetimin YEDEĞİ indirilecek. Yine de tamamlansın mı?`);
+Veriniz duruyor. Tamamlamadan önce bu denetimin YEDEĞİ indirilecek. Yine de tamamlansın mı?`);
   if (!onay) return false;
   await yedekIndir([denetimId]);
   return true;
@@ -122,7 +122,7 @@ async function yedekIndir(idler, button = null, secenek = {}) {
   } catch (error) {
     if (!(error && error.name === 'AbortError')) {
       console.error('Yedek oluşturulamadı', error);
-      toast('Yedek oluşturulamadı; veriler cihazda korunuyor');
+      toast('Yedek oluşturulamadı; veriler duruyor');
     }
   } finally { if (button) button.disabled = false; }
 }
@@ -139,7 +139,7 @@ async function yedekSecimiGoster() {
       ${denetimler.length ? `<label class="backup-all"><input type="checkbox" id="yedekTumu"> Tümünü seç (${denetimler.length})</label>
       <div class="backup-list">${denetimler.map(item => `<label class="backup-row"><input type="checkbox" class="yedek-sec" value="${esc(item.id)}"><span><b>${esc(item.musteri_unvani || 'Firma yok')}</b><small>${esc(item.asansor_seri_no || '')} · ${esc(item.modul || '')} · ${esc(item.denetim_tarihi || '')}</small></span></label>`).join('')}</div>
       <button class="btn btn-primary" id="yedekIndir" disabled>Yedeği indir</button>
-      <small class="backup-note">Veriler girdikçe ve bağlantı varken sunucuya zaten yedeklenir. Bu dosya ek bir güvenlik kopyasıdır; fotoğraf dosyaları dahil değildir.</small>`
+      <small class="backup-note">Veriler girdikçe ve bağlantı varken zaten yedeklenir. Bu dosya ek bir güvenlik kopyasıdır; fotoğraf dosyaları dahil değildir.</small>`
         : '<div class="empty">Yedeklenecek denetim yok.</div>'}
     </div>`;
   document.body.appendChild(ov);
@@ -216,7 +216,7 @@ async function cihazDurumlariniGoster() {
   ov.className = 'overlay';
   ov.innerHTML = `<div class="modal fr65-ozet">
       <button class="close" aria-label="Kapat">×</button>
-      <h3>Cihaz senkron durumları</h3>
+      <h3>Telefon yedekleme durumları</h3>
       <div id="cihazIcerik" class="photo-help">Yükleniyor…</div>
     </div>`;
   document.body.appendChild(ov);
@@ -238,16 +238,16 @@ async function cihazDurumlariniGoster() {
     const simdi = Date.now();
     const sirali = AVES_CIHAZ_DURUMU.sirala(kayitlar, simdi);
     const etiket = { sorunlu: ['Sorunlu', 'bad'], sessiz: ['Haber yok', 'bad'], bekliyor: ['Bekliyor', 'pending'], temiz: ['Eşitlenmiş', 'ok'] };
-    if (!sirali.length) { icerik.innerHTML = 'Henüz hiçbir cihaz durum bildirmedi. Mühendislerin uygulamayı güncelleyip açması gerekir.'; return; }
+    if (!sirali.length) { icerik.innerHTML = 'Henüz hiçbir telefon durum bildirmedi. Mühendislerin uygulamayı güncelleyip açması gerekir.'; return; }
     const sorunSayisi = sirali.filter(x => x.seviye !== 'temiz').length;
     icerik.className = '';
-    icerik.innerHTML = `<div class="photo-help">${sorunSayisi ? `${sorunSayisi} cihazda eşitlenmemiş iş var` : 'Tüm cihazlar eşitlenmiş görünüyor'}. Her cihaz durumunu açıkken ve bağlantı varken bildirir; yaşı satırda yazar.</div>` +
+    icerik.innerHTML = `<div class="photo-help">${sorunSayisi ? `${sorunSayisi} telefonda yedeklenmemiş iş var` : 'Tüm telefonlar yedeklenmiş görünüyor'}. Her telefon durumunu açıkken ve bağlantı varken bildirir; yaşı satırda yazar.</div>` +
       sirali.map(({ satir, seviye, nedenler, bekleSaat }) => {
         const ad = kisiler.get(String(satir.email).toLowerCase()) || satir.email;
         const [metin, css] = etiket[seviye];
         const kayitlarHtml = (satir.denetimler || []).map(d => `<div class="sync-review-row ${d.cakisma ? 'is-conflict' : ''}"><b>${esc(denetimAdlari.get(d.id) || `Denetim ${String(d.id).slice(0, 8)}`)}</b><small>${[d.bekleyen && `${d.bekleyen} işlem`, d.cakisma && `${d.cakisma} çakışma`, d.yetki && `${d.yetki} yetki incelemesi`].filter(Boolean).join(' · ')}</small></div>`).join('');
         return `<section class="fr65-ozet-bolum"><h4>${esc(ad)} <span class="pill ${css}">${metin}</span></h4>
-            <div class="fr65-ozet-satir"><span>Cihaz · sürüm</span><b>${esc(String(satir.cihaz_id).slice(0, 8))} · ${esc(satir.uygulama_surumu || '-')}</b></div>
+            <div class="fr65-ozet-satir"><span>Telefon · sürüm</span><b>${esc(String(satir.cihaz_id).slice(0, 8))} · ${esc(satir.uygulama_surumu || '-')}</b></div>
             <div class="fr65-ozet-satir"><span>Son bildirim</span><b>${esc(AVES_CIHAZ_DURUMU.gecenSure(satir.bildirildi_at, simdi))}${satir.cevrimici ? '' : ' (çevrimdışıydı)'}</b></div>
             ${nedenler.length ? `<div class="fr65-ozet-satir"><span>Durum</span><b>${esc(nedenler.join(' · '))}</b></div>` : ''}
             ${bekleSaat >= 1 ? `<div class="fr65-ozet-satir"><span>En eski bekleyen</span><b>${esc(String(bekleSaat))} saattir</b></div>` : ''}
@@ -256,8 +256,8 @@ async function cihazDurumlariniGoster() {
       }).join('');
   } catch (error) {
     icerik.textContent = error && error.status === 404
-      ? 'Sunucuda cihaz durumu tablosu henüz kurulmamış (migration 87 uygulanmalı).'
-      : 'Cihaz durumları okunamadı. Bağlantıyı kontrol edip tekrar deneyin.';
+      ? 'Telefon durumu tablosu henüz kurulmamış (migration 87 uygulanmalı).'
+      : 'Telefon durumları okunamadı. Bağlantıyı kontrol edip tekrar deneyin.';
   }
 }
 
@@ -358,7 +358,7 @@ function yedekGeriYuklemeGoster() {
       <button class="close" aria-label="Kapat">×</button>
       <h3>Yedekten geri yükle</h3>
       <div id="geriIcerik">
-        <p class="backup-note">Daha önce “Yedek al” ile indirdiğiniz .json dosyasını seçin. Yalnız bu cihazda bulunmayan kayıtlar eklenir; cihazdaki hiçbir kayıt değiştirilmez. Modül G’de yedek alındığında gönderilmemiş cevaplar sunucuya yeniden gönderilir.</p>
+        <p class="backup-note">Daha önce “Yedek al” ile indirdiğiniz .json dosyasını seçin. Yalnız burada olmayan kayıtlar eklenir; var olan hiçbir kayıt değiştirilmez. Modül G’de yedek alındığında gönderilmemiş cevaplar sunucuya yeniden gönderilir.</p>
         <input type="file" id="geriDosya" accept=".json,application/json">
       </div>
     </div>`;
@@ -395,11 +395,11 @@ function yedekGeriYuklemeGoster() {
         toast(eklenen ? `${eklenen} denetim geri yüklendi` : 'Hiçbir kayıt geri yüklenmedi');
         showList();
         if (!sonGeriYuklemeAtlanan.length) { close(); return; }
-        icerik.innerHTML = `<p class="backup-note">Aşağıdaki cevaplar yedekten sonra sunucuda değiştiği için <b>gönderilmedi</b>; sunucudaki cevap geçerli. Yedek dosyasını saklayın.</p>
+        icerik.innerHTML = `<p class="backup-note">Aşağıdaki cevaplar yedekten sonra değiştiği için <b>gönderilmedi</b>; güncel cevap geçerli. Yedek dosyasını saklayın.</p>
           <div class="backup-list">${sonGeriYuklemeAtlanan.map(a => `<div class="backup-row"><span><b>${esc(a.madde)}</b><small>Yedekteki: ${esc(a.yedekteki || 'boş')}</small></span></div>`).join('')}</div>`;
       } catch (error) {
         console.error('Geri yükleme başarısız', error);
-        toast('Geri yükleme tamamlanamadı; cihazdaki kayıtlar değişmedi');
+        toast('Geri yükleme tamamlanamadı; kayıtlar değişmedi');
         dugme.disabled = false;
       }
     };

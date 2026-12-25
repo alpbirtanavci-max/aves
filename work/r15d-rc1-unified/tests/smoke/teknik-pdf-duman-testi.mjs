@@ -283,13 +283,13 @@ try {
     await p.waitForSelector('#btnYeni', { timeout: 60000 });
     await p.getByText('PDF Duman A.Ş.').first().click();
     await p.waitForSelector('#fr65PdfCompare', { timeout: 15000 });
-    assert.match(await p.locator('#fr65TechnicalPdfCard').innerText(), /İki kopyayı da koruyor/);
+    assert.match(await p.locator('#fr65TechnicalPdfCard').innerText(), /İki kopya da duruyor/);
   });
 
   await report.step('sunucu kopyasını indir ve karşılaştır → "Cihazdakini kullan" ile çakışma çözülür', async () => {
     await p.click('#fr65PdfCompare');
     await p.waitForSelector('#fr65PdfUseLocal', { timeout: 15000 });
-    assert.match(await p.locator('#fr65TechnicalPdfCard').innerText(), /Sunucu kopyası/);
+    assert.match(await p.locator('#fr65TechnicalPdfCard').innerText(), /Yedekteki kopya/);
     await p.click('#fr65PdfUseLocal');
     await until(() => T.length === 1 && T[0].sha256 === sha(pdfMetinli), 'cihaz PDF’si sunucuda etkin olmadı');
     await until(() => store.size === 1, 'eski sunucu nesnesi silinmedi');

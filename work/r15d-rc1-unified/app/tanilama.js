@@ -59,7 +59,7 @@
     return [
       `AVES tanılama — ${rapor.uygulama}`,
       `Kullanıcı: ${rapor.kullanici.e_posta || '-'} (${rapor.kullanici.rol || '-'})`,
-      `Cihaz: ${rapor.cihaz.id} · ${rapor.cihaz.cevrimici ? 'çevrimiçi' : 'ÇEVRİMDIŞI'} · kurulu uygulama: ${rapor.cihaz.kurulu_uygulama ? 'evet' : 'hayır'}`,
+      `Telefon: ${rapor.cihaz.id} · ${rapor.cihaz.cevrimici ? 'çevrimiçi' : 'ÇEVRİMDIŞI'} · kurulu uygulama: ${rapor.cihaz.kurulu_uygulama ? 'evet' : 'hayır'}`,
       `Bekleyen işlem: ${s.bekleyen_islem} (${durum}) · bekleyen fotoğraf: ${s.bekleyen_fotograf}`,
       s.uyari ? `Uyarı: ${s.uyari.mesaj}` : 'Uyarı: yok',
       `Denetim: ${rapor.denetimler.toplam} · son hata sayısı: ${rapor.son_hatalar.length}`,

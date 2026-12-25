@@ -1,6 +1,6 @@
 /* ============================================================
    AVES Saha — denetime bağlı teknik PDF, yerel metin çıkarımı ve senkron
-   Harici AI/OCR çağrısı yoktur. PDF.js yalnız bu cihazda çalışır.
+   Harici AI/OCR çağrısı yoktur. PDF.js yalnız uygulama içinde çalışır.
    ============================================================ */
 'use strict';
 
@@ -31,7 +31,7 @@ window.AVES_TEKNIK_PDF = (() => {
     if (!response.ok) throw new Error(`PDF indirilemedi (${response.status})`);
     const blob = await response.blob();
     if (blob.size !== Number(remote.file_size_bytes) || await sha256HexBytes(new Uint8Array(await blob.arrayBuffer())) !== remote.sha256) {
-      throw new Error('İndirilen PDF’nin boyutu veya SHA-256 özeti kayıtla uyuşmuyor; dosya cihazda saklanmadı.');
+      throw new Error('İndirilen PDF’nin boyutu veya SHA-256 özeti kayıtla uyuşmuyor; dosya saklanmadı.');
     }
     return blob;
   }
@@ -77,7 +77,7 @@ window.AVES_TEKNIK_PDF = (() => {
     for (const url of coreUrls) if (!(await cache.match(url))) missingCore.push(url);
     if (navigator.onLine && missingCore.length) await cache.addAll(missingCore);
     for (const url of coreUrls) {
-      if (!(await cache.match(url))) throw new Error('PDF okuyucu uygulama dosyaları bu cihazda hazır değil. İnternetle yeniden deneyin.');
+      if (!(await cache.match(url))) throw new Error('PDF okuyucu uygulama dosyaları henüz hazır değil. İnternetle yeniden deneyin.');
     }
     const manifestResponse = await fetch('./vendor/pdfjs/assets.json');
     if (!manifestResponse.ok) throw new Error('PDF okuyucu dosya listesi alınamadı.');
@@ -87,7 +87,7 @@ window.AVES_TEKNIK_PDF = (() => {
     for (const url of urls) if (!(await cache.match(url))) missing.push(url);
     if (navigator.onLine && missing.length) await cache.addAll(missing);
     for (const url of urls) {
-      if (!(await cache.match(url))) throw new Error('PDF okuyucu dosyaları bu cihazda hazır değil. İnternetle yeniden deneyin.');
+      if (!(await cache.match(url))) throw new Error('PDF okuyucu dosyaları henüz hazır değil. İnternetle yeniden deneyin.');
     }
     return true;
   }
@@ -131,10 +131,10 @@ window.AVES_TEKNIK_PDF = (() => {
   async function download(denetimId) {
     let record = await DB.get('teknik_pdf', denetimId);
     if (record?.blob) return record;
-    if (record && PENDING.has(record.sync_status)) throw new Error('Cihazdaki bekleyen PDF işlemi sonuçlanmadan sunucu kopyası indirilemez.');
+    if (record && PENDING.has(record.sync_status)) throw new Error('Bekleyen PDF yedeklenmeden yedekteki kopya indirilemez.');
     if (!navigator.onLine || !API.loggedIn) throw new Error('PDF’yi indirmek için internet bağlantısı gerekli.');
     const remote = await remoteMetadata(denetimId);
-    if (!remote) throw new Error('Bu denetime bağlı sunucu PDF’si bulunamadı.');
+    if (!remote) throw new Error('Bu denetimin yedekte PDF’si bulunamadı.');
     const blob = await fetchVerifiedPdf(remote);
     record = { ...remote, blob, sync_status: 'synced' };
     await DB.put('teknik_pdf', record);
@@ -145,7 +145,7 @@ window.AVES_TEKNIK_PDF = (() => {
     const local = await DB.get('teknik_pdf', denetimId);
     if (local?.sync_status !== 'conflict') throw new Error('Karşılaştırılacak teknik PDF çakışması bulunamadı.');
     const remote = await remoteMetadata(denetimId);
-    if (!remote) throw new Error('Sunucu kopyası artık bulunmuyor; cihazdaki PDF korundu.');
+    if (!remote) throw new Error('Yedekteki kopya artık yok; PDF’niz duruyor.');
     const blob = await fetchVerifiedPdf(remote);
     let extracted;
     try { extracted = await readPdf(blob); }
@@ -159,7 +159,7 @@ window.AVES_TEKNIK_PDF = (() => {
     }
     const current = await DB.get('teknik_pdf', denetimId);
     if (!current || current.sync_status !== 'conflict' || current.updated_at !== local.updated_at) {
-      throw new Error('Çakışma bu sırada değişti; cihazdaki ve sunucudaki PDF korunuyor. Ekranı yenileyip tekrar deneyin.');
+      throw new Error('Çakışma bu sırada değişti; iki PDF de duruyor. Ekranı yenileyip tekrar deneyin.');
     }
     current.conflict_remote = { ...remote, blob, extracted_fields: extracted };
     await DB.put('teknik_pdf', current);
@@ -170,11 +170,11 @@ window.AVES_TEKNIK_PDF = (() => {
     const current = await DB.get('teknik_pdf', denetimId);
     const compared = current?.conflict_remote;
     if (current?.sync_status !== 'conflict' || !compared?.object_path || !current.blob) {
-      throw new Error('Önce sunucu kopyasını indirip karşılaştırın; iki PDF de cihazda korunuyor.');
+      throw new Error('Önce yedekteki kopyayı indirip karşılaştırın; iki PDF de duruyor.');
     }
     const latestRemote = await remoteMetadata(denetimId);
     if (!latestRemote || latestRemote.object_path !== compared.object_path || latestRemote.sha256 !== compared.sha256) {
-      throw new Error('Sunucu PDF’si karşılaştırmadan sonra değişmiş; hiçbir kopya ezilmedi. Yeniden karşılaştırın.');
+      throw new Error('Yedekteki PDF karşılaştırmadan sonra değişmiş; hiçbir kopya ezilmedi. Yeniden karşılaştırın.');
     }
     current.previous_object_path = latestRemote.object_path;
     current.sync_status = 'pending';
@@ -193,11 +193,11 @@ window.AVES_TEKNIK_PDF = (() => {
     const current = await DB.get('teknik_pdf', denetimId);
     const compared = current?.conflict_remote;
     if (current?.sync_status !== 'conflict' || !compared?.blob) {
-      throw new Error('Önce sunucu kopyasını indirip karşılaştırın; iki PDF de cihazda korunuyor.');
+      throw new Error('Önce yedekteki kopyayı indirip karşılaştırın; iki PDF de duruyor.');
     }
     const latestRemote = await remoteMetadata(denetimId);
     if (!latestRemote || latestRemote.object_path !== compared.object_path || latestRemote.sha256 !== compared.sha256) {
-      throw new Error('Sunucu PDF’si karşılaştırmadan sonra değişmiş; hiçbir kopya değiştirilmedi. Yeniden karşılaştırın.');
+      throw new Error('Yedekteki PDF karşılaştırmadan sonra değişmiş; hiçbir kopya değiştirilmedi. Yeniden karşılaştırın.');
     }
     const record = {
       ...latestRemote,
@@ -250,14 +250,14 @@ window.AVES_TEKNIK_PDF = (() => {
         if (item.sync_status === 'delete_pending') {
           const expected = [...new Set([item.object_path, item.previous_object_path].filter(Boolean))];
           if (old && !expected.includes(old.object_path)) {
-            const error = new Error('Başka cihazdaki teknik PDF değişmiş; yeni dosya korunuyor.');
+            const error = new Error('Teknik PDF başka yerden değişmiş; yeni dosya korunuyor.');
             error.pdfConflict = true;
             error.remoteMetadata = old;
             throw error;
           }
           if (old) {
             await API.del('denetim_teknik_pdf', `denetim_id=eq.${encodeURIComponent(item.denetim_id)}`);
-            if (await remoteMetadata(item.denetim_id)) throw new Error('PDF bağlantısı sunucuda kaldı; cihazdaki kayıt korunuyor.');
+            if (await remoteMetadata(item.denetim_id)) throw new Error('PDF silinemedi; kayıt duruyor.');
           }
           for (const path of [...new Set([...expected, old?.object_path].filter(Boolean))]) await deleteObject(path);
           if (!(await getCurrent())) continue;
@@ -268,7 +268,7 @@ window.AVES_TEKNIK_PDF = (() => {
 
         if (item.sync_status === 'metadata_pending') {
           if (old && (old.object_path !== item.object_path || old.sha256 !== item.sha256)) {
-            const error = new Error('Sunucudaki teknik PDF değişmiş; iki sürüm de korunuyor.');
+            const error = new Error('Yedekteki teknik PDF değişmiş; iki sürüm de duruyor.');
             error.pdfConflict = true;
             error.remoteMetadata = old;
             throw error;
@@ -293,11 +293,11 @@ window.AVES_TEKNIK_PDF = (() => {
           expectedStatus = 'pending';
         }
 
-        if (!item.blob) throw new Error('PDF bu cihazda yok; sunucuya aktarım yapılamıyor.');
+        if (!item.blob) throw new Error('PDF dosyası bulunamadı; yedeklenemiyor.');
         const replacingExpected = !!old && item.previous_object_path === old.object_path;
         const alreadyUploaded = !!old && old.object_path === item.object_path && old.sha256 === item.sha256;
         if (old && !alreadyUploaded && !replacingExpected) {
-          const error = new Error('Sunucudaki teknik PDF başka bir cihazda değiştirilmiş; yerel dosya korunuyor.');
+          const error = new Error('Yedekteki teknik PDF başka yerden değiştirilmiş; dosyanız duruyor.');
           error.pdfConflict = true;
           error.remoteMetadata = old;
           throw error;
@@ -305,7 +305,7 @@ window.AVES_TEKNIK_PDF = (() => {
         // Depo ve tablo kuralları denetimin sunucuda var olmasını şart koşar; yeni denetim henüz eşitlenmediyse bekle.
         const sunucudaDenetim = await API.select('denetimler', `select=id&id=eq.${encodeURIComponent(item.denetim_id)}&limit=1`);
         if (!sunucudaDenetim.length) {
-          const bekle = new Error('Denetim kaydı henüz sunucuda yok; PDF, denetim eşitlenince gönderilecek.');
+          const bekle = new Error('Denetim henüz yedeklenmedi; PDF, denetim yedeklenince gönderilecek.');
           bekle.denetimBekliyor = true;
           throw bekle;
         }
@@ -320,7 +320,7 @@ window.AVES_TEKNIK_PDF = (() => {
             headers: { 'Content-Type': 'application/pdf', 'x-upsert': 'true' },
             body: item.blob,
           });
-          if (!response.ok) throw new Error(`PDF sunucuya aktarılamadı (${response.status})`);
+          if (!response.ok) throw new Error(`PDF yedeklenemedi (${response.status})`);
           const afterUpload = await getCurrent();
           if (!afterUpload) continue;
           item = { ...afterUpload, uploaded_to_storage: true };
@@ -411,7 +411,7 @@ window.AVES_TEKNIK_PDF = (() => {
 
   async function retryExtraction(denetimId) {
     const record = await DB.get('teknik_pdf', denetimId);
-    if (!record?.blob) throw new Error('PDF bu cihazda yok; metni yeniden okumak için dosyayı cihaza indirin.');
+    if (!record?.blob) throw new Error('PDF indirilmemiş; metni yeniden okumak için önce dosyayı indirin.');
     const extracted = await readPdf(record.blob);
     record.extracted_fields = extracted;
     record.page_count = extracted.page_count || null;

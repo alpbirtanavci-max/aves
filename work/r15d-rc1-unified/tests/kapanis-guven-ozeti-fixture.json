@@ -5,7 +5,7 @@
     "seriKayitSayisi": 7,
     "seriBeklenenSayi": 7,
     "offlineReady": true,
-    "offlineDetail": "8 madde ve gerekli uygulama dosyaları bu cihazda doğrulandı.",
+    "offlineDetail": "8 madde ve gerekli uygulama dosyaları doğrulandı.",
     "bekleyenIslemler": 0,
     "korunanIslemler": 0,
     "fotografSayisi": 3,
@@ -13,7 +13,7 @@
   },
   "beklenen": {
     "seriBaslik": "✓ Ekipman seri kayıtları tamam",
-    "offlineBaslik": "✓ Bu cihaz çevrimdışı kullanıma hazır",
+    "offlineBaslik": "✓ İnternetsiz kullanıma hazır",
     "senkronBaslik": "✓ Yedeklendi",
     "fotoBaslik": "Fotoğraf aktarımı bekliyor",
     "fotoDurum": "pending"

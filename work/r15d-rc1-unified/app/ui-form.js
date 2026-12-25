@@ -190,7 +190,7 @@ async function denetimFormuGoster(denetimId = currentDenetimId, forceReadOnly = 
         <small>${esc(d.musteri_unvani)} · ${esc(d.asansor_seri_no)}</small></div>
         <button class="close" aria-label="Kapat">×</button></div>
       <div class="photo-help">Bu ekran, modülün form setinde istenen saha verilerini bir arada kaydeder. Resmî formların, teknik incelemenin veya uygunluk / belgelendirme kararının yerine geçmez; uygulama otomatik hesap ya da karar üretmez.</div>
-      ${formDraftConflict ? '<div class="integrity-card error"><b>Bu cihazda eski bir form taslağı korunuyor</b><small>Denetim başka bir oturumda değiştiği için taslak otomatik uygulanmadı. Güncel kayıt aşağıda; kaydetmek veya taslağı silerek kapatmak eski yerel taslağı kaldırır.</small></div>' : ''}
+      ${formDraftConflict ? '<div class="integrity-card error"><b>Eski bir form taslağı duruyor</b><small>Denetim başka bir oturumda değiştiği için taslak otomatik uygulanmadı. Güncel kayıt aşağıda; kaydetmek veya taslağı silerek kapatmak eski yerel taslağı kaldırır.</small></div>' : ''}
       <div class="integrity-card pending"><b>Kaynak revizyonu teyidi gerekli</b><small>${esc(setLib.referenceWarning)}</small></div>
       ${modul === 'E' ? '<div class="integrity-card pending"><b>FR.65 isteğe bağlı saha desteği</b><small>E modülünün mevcut gözetim form setinde FR.65 zorunlu olarak işaretli değildir; bu kayıt kullanıcı tercihiyle eklenen destek alanıdır.</small></div>' : ''}
       <div class="tech-source"><b>Bu denetimin form seti</b><span>${applicableForms.map(definition => `ÜB.${definition.key}`).join(' · ')}</span><small>${modul === 'G' ? 'FR.38 / FR.39 sonuçları ana checklist’te tutulur; burada ikinci bir sonuç listesi açılmaz.' : 'Bu modülde G tipi ana checklist kullanılmaz; saha bilgileri form seti ve ilgili saha kayıt alanlarında tutulur.'}</small></div>
@@ -317,7 +317,7 @@ async function denetimFormuGoster(denetimId = currentDenetimId, forceReadOnly = 
     const saved = AVES_FORM_DRAFT_JOURNAL.writeForm(localStorage, denetimId, next, API.email, Date.now(), originalInspectionUpdatedAt);
     if (!saved && !formDraftWarningShown) {
       formDraftWarningShown = true;
-      toast('Acil form taslağı cihaza yazılamadı; Kaydet düğmesine basıp kaydın tamamlandığını bekleyin');
+      toast('Acil form taslağı yazılamadı; Kaydet düğmesine basıp kaydın tamamlandığını bekleyin');
     } else if (saved) formDraftWarningShown = false;
     return saved;
   };
@@ -327,8 +327,8 @@ async function denetimFormuGoster(denetimId = currentDenetimId, forceReadOnly = 
     if (closing) return;
     const changed = stableStringify(collectAll()) !== stableStringify(original);
     if (canEdit && formDraftConflict && !confirm(force && changed
-      ? 'Bu denetim başka bir oturumda değişmiş ve eski cihaz taslağı korunuyor. Açık ekrandaki güncel kaydı kaydetmek eski taslağı silecek. Devam edilsin mi?'
-      : 'Bu denetim başka bir oturumda değişmiş ve eski cihaz taslağı korunuyor. Kapatmak eski taslağı silecek. Devam edilsin mi?')) return;
+      ? 'Bu denetim başka bir oturumda değişmiş ve eski taslak duruyor. Açık ekrandaki güncel kaydı kaydetmek eski taslağı silecek. Devam edilsin mi?'
+      : 'Bu denetim başka bir oturumda değişmiş ve eski taslak duruyor. Kapatmak eski taslağı silecek. Devam edilsin mi?')) return;
     if (canEdit && changed && !force && !confirm('Kaydedilmemiş denetim formu kayıtları var. Kaydetmeden kapatılsın mı?')) return;
     if (force && changed) {
       const next = collectAll();
@@ -358,7 +358,7 @@ async function denetimFormuGoster(denetimId = currentDenetimId, forceReadOnly = 
         closing = false;
         if (save) { save.disabled = false; save.textContent = 'Denetim formu kayıtlarını kaydet'; }
         console.error('Denetim formu kaydı başarısız', error);
-        toast('Kayıt cihazda tamamlanamadı; ekran açık bırakıldı');
+        toast('Kayıt tamamlanamadı; ekran açık bırakıldı');
       }
       return;
     }

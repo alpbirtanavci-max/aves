@@ -243,14 +243,14 @@ const Sync = (() => {
     const ozet = await denetimSyncOzeti(denetimId);
     const foto = (await bekleyenFotoOzeti()).get(denetimId) || 0;
     const pdf = (await bekleyenTeknikPdfOzeti()).get(denetimId);
-    if (ozet.items.length) return { devam: false, neden: `${ozet.items.length} işlem sunucuya gönderilemedi` };
-    if (foto) return { devam: false, neden: `${foto} fotoğraf sunucuya gönderilemedi` };
-    if (pdf && pdf.total) return { devam: false, neden: 'Teknik PDF sunucuya gönderilemedi' };
-    if (!navigator.onLine || !API.loggedIn) return { devam: false, neden: 'Çevrimdışısınız; veriler sunucuda doğrulanamadı' };
+    if (ozet.items.length) return { devam: false, neden: `${ozet.items.length} kayıt yedeklenemedi` };
+    if (foto) return { devam: false, neden: `${foto} fotoğraf yedeklenemedi` };
+    if (pdf && pdf.total) return { devam: false, neden: 'Teknik PDF yedeklenemedi' };
+    if (!navigator.onLine || !API.loggedIn) return { devam: false, neden: 'İnternet yok; yedek doğrulanamadı' };
     let dogrulama = null;
     try { dogrulama = await dogrula(denetimId); }
-    catch (error) { return { devam: false, neden: `Sunucu doğrulaması yapılamadı (${error.message || 'bağlantı hatası'})` }; }
-    if (!dogrulama) return { devam: false, neden: 'Sunucu doğrulaması yapılamadı' };
+    catch (error) { return { devam: false, neden: `Yedek doğrulaması yapılamadı (${error.message || 'bağlantı hatası'})` }; }
+    if (!dogrulama) return { devam: false, neden: 'Yedek doğrulaması yapılamadı' };
     if (!dogrulama.ok) return { devam: false, neden: `Yedek ekrandakinden farklı: ${dogrulama.farklar.slice(0, 3).join(' · ')}` };
     return { devam: true, dogrulama };
   }
@@ -333,7 +333,7 @@ const Sync = (() => {
             const rows = item.rows || [];
             if (item.table !== 'denetimler' || rows.length !== 1 || !rows[0].id ||
                 rows[0].denetim_form_kayitlari?.saha_veri_akisi !== 'fr65_saha_v1') {
-              const err = new Error('FR.65 yeni kayıt senkronu doğrulanamadı; cihazdaki veri korundu.');
+              const err = new Error('FR.65 yeni kaydı yedeklenemedi; kayıt duruyor.');
               err.status = 409;
               throw err;
             }
@@ -361,7 +361,7 @@ const Sync = (() => {
                 !Array.isArray(condition.fields) || !condition.fields.length ||
                 !condition.expected_updated_at || condition.fields.some(field =>
                   !allowedFields.has(field) || !Object.prototype.hasOwnProperty.call(rows[0], field))) {
-              const err = new Error('FR.65 koşullu senkron kaydı doğrulanamadı; cihazdaki veri korundu.');
+              const err = new Error('FR.65 kaydı yedeklenemedi; kayıt duruyor.');
               err.status = 409;
               throw err;
             }
@@ -401,7 +401,7 @@ const Sync = (() => {
                 if (sonraki.sync_status && !['pending', 'retry', 'sending'].includes(sonraki.sync_status)) continue;
                 sonraki.sync_status = 'rejected';
                 sonraki.last_error_code = e.status;
-                sonraki.last_error_message = 'Bağlı denetim kaydı sunucuda reddedildi; düzeltilince birlikte gönderilecek.';
+                sonraki.last_error_message = 'Bağlı denetim kaydı yedeklenemedi; düzeltilince birlikte gönderilecek.';
                 sonraki.rejected_at = item.rejected_at;
                 await DB.outboxPut(sonraki);
               }
@@ -442,7 +442,7 @@ const Sync = (() => {
             await DB.outboxPut(item);
             const warning = {
               kind: 'conflict',
-              message: 'Aynı kayıt başka bir cihazda değişmiş olabilir. Yerel cevap silinmedi; çakışma incelemesi gerekiyor.',
+              message: 'Aynı kayıt iki yerden değiştirilmiş olabilir. Cevabınız silinmedi; çakışma incelemesi gerekiyor.',
               ts: Date.now(),
             };
             await DB.kvSet('sync_warning', warning);
@@ -484,7 +484,7 @@ const Sync = (() => {
       // Kuyruk boşaldıysa açık denetimin sunucu kopyası hemen karşılaştırılır ("doğrulandı" kanıtı kendiliğinden gelir).
       if (gonderilen > 0 && UI.currentDenetimId) {
         DB.outboxCount().then(kalan => (kalan === 0 ? dogrula(UI.currentDenetimId) : null))
-          .catch(error => console.warn('Sunucu doğrulaması yapılamadı', error.message));
+          .catch(error => console.warn('Yedek doğrulaması yapılamadı', error.message));
       }
       durumBildir();
       if (typeof UI !== 'undefined' && UI.refresh && UI.canRefreshSafely()) UI.refresh();
@@ -662,19 +662,30 @@ const Sync = (() => {
   // Yalnız sunucunun "silindi" dediği kayıt kaldırılır; yedekten bilerek geri yüklenen kayda dokunulmaz.
   async function silinenleriKaldir(adaylar) {
     try {
-      const geriYuklenen = new Set((await DB.kvGet('geri_yuklenen_ids')) || []);
       const idler = [];
-      for (const id of new Set(adaylar)) if (id && !geriYuklenen.has(id) && !await AVES_DEMO.mu(id)) idler.push(id);
+      for (const id of new Set(adaylar)) if (id && !await AVES_DEMO.mu(id)) idler.push(id);
       if (!idler.length) return;
       const varOlan = new Set();
       for (let i = 0; i < idler.length; i += 100) {
         const dilim = idler.slice(i, i + 100).map(encodeURIComponent).join(',');
         for (const r of await API.select('denetimler', `select=id&id=in.(${dilim})`)) varOlan.add(r.id);
       }
-      for (const id of idler.filter(x => !varOlan.has(x))) {
+      // Geri yüklenen kayıt yedeklendiyse muafiyeti biter: yeniden silinirse o da kalkar.
+      const muaf = (await DB.kvGet('geri_yuklenen_ids')) || [];
+      const bekleyenMuaf = muaf.filter(x => !varOlan.has(x));
+      if (bekleyenMuaf.length !== muaf.length) await DB.kvSet('geri_yuklenen_ids', bekleyenMuaf);
+      // Sunucu silinmiş kaydı yalnız yönetime yeniden yazdırır; başkasında muafiyet kaydı sonsuza dek takardı.
+      const korunan = new Set(!Profile.email || Profile.canSeeAllInspections ? bekleyenMuaf : []);
+      for (const id of idler.filter(x => !varOlan.has(x) && !korunan.has(x))) {
         if (await API.rpc('aves_silinmis_mi', { p_id: id }) !== true) continue;
+        const acik = UI.currentDenetimId === id;
+        // Açık ekrandaki yazmalar silmeden önce biter; sonra kalırsa "kayıt yok" hatasıyla ekrandan çıkılamaz.
+        if (acik) {
+          try { await flushEditorWrites(); }
+          catch (error) { console.warn('Silinen denetimde son yazı kaydedilemedi', error.message); }
+        }
         await yerelKaydiBirak(id);
-        if (UI.currentDenetimId === id) { toast('Bu denetim silindi'); await showList(); }
+        if (acik) { activeFr65Flush = null; toast('Bu denetim silindi'); await showList(); }
       }
     } catch (error) { console.warn('Silinen denetimler denetlenemedi', error.message); }
   }
@@ -702,7 +713,7 @@ const Sync = (() => {
       }
       completed = true;
       // Açık denetim varsa sunucu kopyası yerelle karşılaştırılır (en iyi çaba; "doğrulandı" kanıtı).
-      if (UI.currentDenetimId && (await DB.outboxCount()) === 0) await dogrula(UI.currentDenetimId).catch(error => console.warn('Sunucu doğrulaması yapılamadı', error.message));
+      if (UI.currentDenetimId && (await DB.outboxCount()) === 0) await dogrula(UI.currentDenetimId).catch(error => console.warn('Yedek doğrulaması yapılamadı', error.message));
     } catch (e) {
       console.warn('Senkron hatası:', e.message);
     } finally {
@@ -775,7 +786,7 @@ const Sync = (() => {
     let durumBirakildi = false;
 
     if (secim === 'sunucu') {
-      if (!sunucu) throw new Error('Kayıt sunucuda bulunamadı; cihazdaki veri korundu');
+      if (!sunucu) throw new Error('Kayıt yedekte bulunamadı; yazdıklarınız duruyor');
       if (await cakisaniBirak(denetimId, kalemler)) await DB.put('denetimler', sunucu);
       await pullSaha(denetimId);
     } else if (kosullu.length && sunucu && yerel) {
@@ -957,7 +968,7 @@ const Sync = (() => {
     await DB.deleteInspectionLocal(id);
     const kuyruk = await DB.outboxAll();
     for (const item of kuyruk) if (item.inspection_id === id) await DB.outboxDel(item.seq);
-    if (!kuyruk.some(i => i.inspection_id !== id && ['forbidden', 'conflict'].includes(i.sync_status))) await DB.kvDel('sync_warning');
+    if (!kuyruk.some(i => i.inspection_id !== id && KORUNAN_DURUMLAR.includes(i.sync_status))) await DB.kvDel('sync_warning');
   }
 
   // Sunucuda olmayan ve takılan kayıtlara "yedek al ve bu cihazdan sil" düğmesi (yalnız yönetici).
@@ -1149,7 +1160,7 @@ const Sync = (() => {
       if (kalanCakisma.length) {
         await DB.kvSet('sync_warning', {
           kind: 'conflict',
-          message: 'Bir veya daha fazla kayıt başka bir cihazda değişmiş olabilir. Yerel cevap silinmedi; çakışma incelemesi gerekiyor.',
+          message: 'Bir veya daha fazla kayıt iki yerden değiştirilmiş olabilir. Cevabınız silinmedi; çakışma incelemesi gerekiyor.',
           ts: Date.now(),
         });
       } else {

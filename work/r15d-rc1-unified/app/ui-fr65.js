@@ -164,7 +164,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     if (draftSaved) { ownsCaptureDraft = true; lastCaptureDraftTs = draftTs; }
     if (!draftSaved && !draftWarningShown) {
       draftWarningShown = true;
-      toast('Taslak cihaz günlüğüne yazılamadı; ekranı kapatmadan tekrar deneyin');
+      toast('Taslak yazılamadı; ekranı kapatmadan tekrar deneyin');
     }
     status('Kaydediliyor…');
     const task = saveChain.then(async () => {
@@ -175,7 +175,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       const current = AVES_DENETIM_FORM_SETI.normalize(latest.denetim_form_kayitlari, latest.teknik_dosya_kayitlari);
       const currentFr65 = stableStringify(current.forms.FR65 || { values: {} });
       if (String(latest.updated_at || '') !== String(baseUpdatedAt) && currentFr65 !== baseFr65) {
-        throw new Error('Kayıt başka bir oturumda değişti; cihaz taslağı korunuyor. Güncel veriyi kontrol edin.');
+        throw new Error('Kayıt başka bir oturumda değişti; taslağınız duruyor. Güncel veriyi kontrol edin.');
       }
       const next = AVES_DENETIM_FORM_SETI.normalize(latest.denetim_form_kayitlari, latest.teknik_dosya_kayitlari);
       next.saha_veri_akisi = 'fr65_saha_v1';
@@ -226,7 +226,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     saveChain = task.catch(() => undefined);
     try { await task; }
     catch (error) {
-      console.warn('FR.65 saha verisi yazılamadı; cihaz taslağı korunuyor', error);
+      console.warn('FR.65 saha verisi yazılamadı; taslağınız duruyor', error);
       status('⚠ Kayıt tamamlanmadı · taslak korunuyor');
       toast(error.message || 'FR.65 saha verisi kaydedilemedi');
       throw error;
@@ -253,7 +253,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       : 'Salt okunur · Bu kayıtta değişiklik yetkiniz yok.'}</div>`;
   const captureDraftBanner = captureDraftConflict ? `<div class="integrity-card error"><b>Çakışan FR.65 taslağı korunuyor</b><small>${captureDraftWriterConflict
       ? 'Bu taslak başka bir sekme veya önceki uygulama oturumu tarafından yazılmış. Bu ekranda düzenleme kilitli; diğer sekmede çalışmayı durdurup taslağı gözden geçirin.'
-      : 'Kayıt cihaz taslağı oluşturulduktan sonra değişmiş veya taslağın dayandığı kayıt sürümü doğrulanamıyor.'} Güncel kayıt aşağıda gösteriliyor; cihaz taslağı hiçbir alanı ezmeden saklanıyor.${restoreDraftAllowed ? ' Açık onayla geri yüklemek güncel FR.65 alanlarının yerine taslak değerlerini yazar ve değişikliği denetim geçmişine kaydeder.' : ' Taslağı geri yüklemek için kayıt üzerinde düzenleme yetkisi gerekir.'}</small>${restoreDraftAllowed ? '<button type="button" class="btn btn-ghost" id="fr65RestoreDraft">Korunan cihaz taslağını geri yükle</button>' : ''}</div>` : '';
+      : 'Kayıt, taslağınız oluşturulduktan sonra değişmiş veya taslağın dayandığı kayıt sürümü doğrulanamıyor.'} Güncel kayıt aşağıda gösteriliyor; taslağınız hiçbir alanı ezmeden saklanıyor.${restoreDraftAllowed ? ' Açık onayla geri yüklemek güncel FR.65 alanlarının yerine taslak değerlerini yazar ve değişikliği denetim geçmişine kaydeder.' : ' Taslağı geri yüklemek için kayıt üzerinde düzenleme yetkisi gerekir.'}</small>${restoreDraftAllowed ? '<button type="button" class="btn btn-ghost" id="fr65RestoreDraft">Duran taslağı geri yükle</button>' : ''}</div>` : '';
   const quickNavHtml = `<nav class="fr65-quick-nav" aria-label="FR.65 saha bölümleri">
       ${sections.map(section => `<button type="button" data-fr65-jump="${esc(section.key)}">${esc(section.tab || section.title)}</button>`).join('')}
     </nav>`;
@@ -511,7 +511,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     const pending = ['pending', 'metadata_pending'].includes(record?.sync_status);
     const state = !record ? 'Bu denetime henüz PDF eklenmedi.'
       : pendingDelete ? 'PDF silme isteği henüz yedeklenmedi; dosya o zamana kadar duruyor.'
-      : conflict ? 'PDF başka bir cihazda değişmiş olabilir. İki kopyayı da koruyor; Senkron Merkezi’nde inceleyin.'
+      : conflict ? 'PDF başka yerden değişmiş olabilir. İki kopya da duruyor; Senkron Merkezi’nde inceleyin.'
       : pending ? (record.uploaded_to_storage ? 'PDF yüklendi; kayıt bilgisi henüz yedeklenmedi.' : 'PDF saklandı; henüz yedeklenmedi.')
       : !record.blob ? 'PDF yedekte; henüz indirilmedi.'
       : 'PDF bu denetime eklendi ve yedeklendi.';
@@ -537,14 +537,14 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       : record && extractionMessage
         ? `<div class="fr65-pdf-empty">${esc(extractionMessage)}</div>` : '';
     const remoteVersionHtml = remoteVersion ? `<div class="fr65-pdf-file fr65-pdf-remote">
-      <b>Sunucu kopyası · karşılaştırma için indirildi</b>
+      <b>Yedekteki kopya · karşılaştırma için indirildi</b>
       <span>${esc(remoteVersion.file_name || 'Teknik dosya.pdf')} · ${Math.ceil(Number(remoteVersion.file_size_bytes || 0) / 1024)} KB · SHA-256 ${esc(String(remoteVersion.sha256 || '').slice(0, 16))}…</span>
-      <div class="fr65-pdf-actions">${teknikPdfRemoteObjectUrl ? `<a class="btn btn-ghost" href="${teknikPdfRemoteObjectUrl}" target="_blank" rel="noopener">Sunucu PDF’sini aç</a><a class="btn btn-ghost" href="${teknikPdfRemoteObjectUrl}" download="${esc(remoteVersion.file_name || 'sunucu-teknik-dosya.pdf')}">Sunucu PDF’sini indir</a>` : ''}</div>
+      <div class="fr65-pdf-actions">${teknikPdfRemoteObjectUrl ? `<a class="btn btn-ghost" href="${teknikPdfRemoteObjectUrl}" target="_blank" rel="noopener">Yedekteki PDF’yi aç</a><a class="btn btn-ghost" href="${teknikPdfRemoteObjectUrl}" download="${esc(remoteVersion.file_name || 'sunucu-teknik-dosya.pdf')}">Yedekteki PDF’yi indir</a>` : ''}</div>
       <small>Karşılaştırmadan sonra yalnızca aşağıdaki seçiminizle bu kopyalardan biri etkin kalır.</small>
     </div>` : '';
     return `<section class="fr65-pdf-card" id="fr65TechnicalPdfCard" aria-labelledby="fr65TechnicalPdfTitle">
       <div class="fr65-pdf-head"><h3 id="fr65TechnicalPdfTitle">Teknik dosya PDF</h3>
-        <small>PDF bu denetime bağlı saklanır (en fazla 20 MB / 250 sayfa). Metin çıkarımı cihazda, sabit kurallarla yapılır; dış AI ve OCR kullanılmaz. Taranmış PDF’den metin çıkarılamayabilir.</small>
+        <small>PDF bu denetime bağlı saklanır (en fazla 20 MB / 250 sayfa). Metin çıkarımı uygulama içinde, sabit kurallarla yapılır; dış AI ve OCR kullanılmaz. Taranmış PDF’den metin çıkarılamayabilir.</small>
       </div>
       <div class="fr65-pdf-state ${statusClass}" role="status">${esc(state)}</div>
       ${record ? `<div class="fr65-pdf-file"><b>${esc(record.file_name || 'Teknik dosya.pdf')}</b>
@@ -554,10 +554,10 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       <div class="fr65-pdf-actions">
         ${canEdit && !pendingDelete && !conflict ? `<button type="button" class="btn btn-primary" id="fr65PdfChoose">${record ? 'PDF’yi değiştir' : 'Teknik dosya PDF ekle'}</button><input type="file" id="fr65PdfFile" accept="application/pdf,.pdf" hidden>` : ''}
         ${record && teknikPdfObjectUrl ? `<a class="btn btn-ghost" href="${teknikPdfObjectUrl}" target="_blank" rel="noopener">PDF’yi aç</a><a class="btn btn-ghost" href="${teknikPdfObjectUrl}" download="${esc(record.file_name || 'teknik-dosya.pdf')}">PDF’yi indir</a>` : ''}
-        ${record && !teknikPdfObjectUrl && !pendingDelete && !conflict && !pending ? '<button type="button" class="btn btn-ghost" id="fr65PdfDownload">Bu cihaza indir</button>' : ''}
+        ${record && !teknikPdfObjectUrl && !pendingDelete && !conflict && !pending ? '<button type="button" class="btn btn-ghost" id="fr65PdfDownload">İndir</button>' : ''}
         ${canEdit && record && !pendingDelete && !conflict ? '<button type="button" class="btn btn-ghost" id="fr65PdfRemove">PDF’yi denetimden kaldır</button>' : ''}
-        ${conflict && !remoteVersion ? '<button type="button" class="btn btn-ghost" id="fr65PdfCompare">Sunucu PDF’sini indir ve karşılaştır</button>' : ''}
-        ${conflict && remoteVersion && canEdit ? '<button type="button" class="btn btn-ghost" id="fr65PdfUseLocal">Bu cihazdaki PDF’yi kullan</button><button type="button" class="btn btn-ghost" id="fr65PdfUseRemote">Sunucu PDF’sini kullan</button>' : ''}
+        ${conflict && !remoteVersion ? '<button type="button" class="btn btn-ghost" id="fr65PdfCompare">Yedekteki PDF’yi indir ve karşılaştır</button>' : ''}
+        ${conflict && remoteVersion && canEdit ? '<button type="button" class="btn btn-ghost" id="fr65PdfUseLocal">Benim eklediğim PDF kalsın</button><button type="button" class="btn btn-ghost" id="fr65PdfUseRemote">Diğer PDF kalsın</button>' : ''}
         ${conflict ? '<button type="button" class="btn btn-ghost" id="fr65PdfSyncCenter">Senkron Merkezi’ni aç</button>' : ''}
         <button type="button" class="btn btn-ghost" id="fr65PdfOffline">Çevrimdışı PDF desteğini hazırla</button>
         ${record && ['reader_error', 'not_extracted'].includes(extraction.status) && record.blob ? '<button type="button" class="btn btn-ghost" id="fr65PdfRetry">Metni yeniden oku</button>' : ''}
@@ -662,7 +662,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       try {
         const record = await AVES_TEKNIK_PDF.download(d.id);
         refreshTeknikPdfCard(record);
-        toast('PDF bu cihaza indirildi; internet olmadan da açılabilir');
+        toast('PDF indirildi; internet olmadan da açılabilir');
       } catch (error) {
         console.warn('Teknik dosya PDF indirilemedi', error);
         toast(error.message || 'PDF indirilemedi');
@@ -673,15 +673,15 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     };
     const remove = card.querySelector('#fr65PdfRemove');
     if (remove) remove.onclick = async () => {
-      if (!confirm('Bu teknik dosya PDF’si denetimden kaldırılsın mı? Senkron tamamlanana kadar cihazdaki kopya korunur.')) return;
+      if (!confirm('Bu teknik dosya PDF’si denetimden kaldırılsın mı? Yedekleme tamamlanana kadar dosya durur.')) return;
       remove.disabled = true;
       try {
         const record = await AVES_TEKNIK_PDF.remove(d.id);
         refreshTeknikPdfCard(record);
-        toast(record ? 'PDF silme isteği cihazda korundu; bağlantı gelince tamamlanacak' : 'Teknik dosya PDF’si denetimden kaldırıldı');
+        toast(record ? 'PDF silme isteği bekliyor; internet gelince tamamlanacak' : 'Teknik dosya PDF’si denetimden kaldırıldı');
       } catch (error) {
-        console.warn('Teknik dosya PDF kaldırılamadı; cihazdaki kopya korundu', error);
-        toast(error.message || 'PDF kaldırılamadı; cihazdaki kopya korundu');
+        console.warn('Teknik dosya PDF kaldırılamadı; dosya duruyor', error);
+        toast(error.message || 'PDF kaldırılamadı; dosya duruyor');
         remove.disabled = false;
       }
     };
@@ -705,7 +705,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       offline.disabled = true;
       try {
         await AVES_TEKNIK_PDF.prepareOfflineReader();
-        toast('Çevrimdışı PDF okuyucu dosyaları bu cihazda hazır');
+        toast('Çevrimdışı PDF okuyucu dosyaları hazır');
       } catch (error) {
         console.warn('Çevrimdışı PDF okuyucu hazırlanamadı', error);
         toast(error.message || 'Çevrimdışı PDF okuyucu hazırlanamadı');
@@ -719,28 +719,28 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     const compare = card.querySelector('#fr65PdfCompare');
     if (compare) compare.onclick = async () => {
       compare.disabled = true;
-      compare.textContent = 'Sunucu PDF’si indiriliyor…';
+      compare.textContent = 'Yedekteki PDF indiriliyor…';
       try {
         const record = await AVES_TEKNIK_PDF.compareConflictVersion(d.id);
         refreshTeknikPdfCard(record);
-        toast('İki PDF de cihazda korundu; önce kopyaları açıp karşılaştırın');
+        toast('İki PDF de duruyor; önce kopyaları açıp karşılaştırın');
       } catch (error) {
         console.warn('Sunucu PDF kopyası karşılaştırma için indirilemedi', error);
-        toast(error.message || 'Sunucu PDF’si indirilemedi; iki kopya da korundu');
+        toast(error.message || 'Yedekteki PDF indirilemedi; iki kopya da korundu');
         compare.disabled = false;
-        compare.textContent = 'Sunucu PDF’sini indir ve karşılaştır';
+        compare.textContent = 'Yedekteki PDF’yi indir ve karşılaştır';
       }
     };
     const useLocal = card.querySelector('#fr65PdfUseLocal');
     if (useLocal) useLocal.onclick = async () => {
-      if (!confirm('Bu cihazdaki PDF sunucuda etkin kopya olacak ve sunucudaki eski PDF değiştirilecek. Önce iki PDF’yi karşılaştırdınız mı?')) return;
+      if (!confirm('Sizin PDF’niz geçerli olacak ve eski PDF değiştirilecek. Önce iki PDF’yi karşılaştırdınız mı?')) return;
       useLocal.disabled = true;
       try {
         const record = await AVES_TEKNIK_PDF.keepDeviceVersion(d.id);
         refreshTeknikPdfCard(record);
         toast(record?.sync_status === 'synced'
-          ? 'Bu cihazdaki PDF seçildi ve sunucuyla eşitlendi'
-          : 'Bu cihazdaki PDF seçildi; sunucu eşitlemesi bekliyor ve yerel kopya korunuyor');
+          ? 'Sizin PDF’niz seçildi ve yedeklendi'
+          : 'Sizin PDF’niz seçildi; henüz yedeklenmedi');
       } catch (error) {
         console.warn('Cihazdaki PDF seçilemedi; iki kopya korundu', error);
         toast(error.message || 'PDF seçimi tamamlanamadı; iki kopya da korundu');
@@ -749,12 +749,12 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     };
     const useRemote = card.querySelector('#fr65PdfUseRemote');
     if (useRemote) useRemote.onclick = async () => {
-      if (!confirm('Sunucudaki PDF bu cihazda etkin kopya olacak. Bu cihazdaki PDF, seçiminizden sonra kaldırılacak. Önce iki PDF’yi karşılaştırdınız mı?')) return;
+      if (!confirm('Diğer PDF geçerli olacak. Sizin PDF’niz seçiminizden sonra kaldırılacak. Önce iki PDF’yi karşılaştırdınız mı?')) return;
       useRemote.disabled = true;
       try {
         const record = await AVES_TEKNIK_PDF.useServerVersion(d.id);
         refreshTeknikPdfCard(record);
-        toast('Sunucu PDF’si seçildi; bu cihazda doğrulanmış kopyası saklandı');
+        toast('Diğer PDF seçildi');
       } catch (error) {
         console.warn('Sunucu PDF’si seçilemedi; iki kopya korundu', error);
         toast(error.message || 'PDF seçimi tamamlanamadı; iki kopya da korundu');
@@ -960,7 +960,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     wordAction.disabled = true;
     try {
       try { if (canEdit) await flushCapture(); }
-      catch (error) { toast('Son kayıt doğrulanamadı; cihazdaki kayıtlı değerler aktarılıyor'); }
+      catch (error) { toast('Son kayıt doğrulanamadı; kayıtlı değerler aktarılıyor'); }
       const latest = await DB.get('denetimler', d.id) || d;
       const record = AVES_DENETIM_FORM_SETI.normalize(latest.denetim_form_kayitlari, latest.teknik_dosya_kayitlari);
       const template = await fetch('./form-assets/UB_FR_65.docx').then(r => { if (!r.ok) throw new Error('Form şablonu alınamadı'); return r.arrayBuffer(); });
@@ -974,7 +974,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     } catch (error) {
       if (!(error && error.name === 'AbortError')) {
         console.error('FR.65 Word çıktısı hatası', error);
-        toast('Word formu oluşturulamadı; veri cihazda korunuyor');
+        toast('Word formu oluşturulamadı; veri duruyor');
       }
     } finally { wordAction.disabled = false; }
   };
@@ -1002,7 +1002,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     let syncSummary = null;
     let syncStatus = 'unknown';
     let syncText = saveWarning
-      ? `Son kaydetme doğrulanamadı (${saveWarning}). Çıktı ekrandaki değerleri içerir; bu değerlerin cihaz veya sunucu kaydı ayrıca doğrulanmalıdır.`
+      ? `Son kaydetme doğrulanamadı (${saveWarning}). Çıktı ekrandaki değerleri içerir; bu değerlerin kaydı ayrıca doğrulanmalıdır.`
       : '';
     try {
       syncSummary = await Sync.denetimSyncOzeti(d.id);
@@ -1010,12 +1010,12 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     } catch (error) { console.warn('FR.65 çıktı senkron durumu okunamadı', error); }
     if (saveWarning || !recordAvailable || !sameStoredValues) syncStatus = 'unknown';
     if (!syncText) {
-      if (!recordAvailable) syncText = 'Cihazdaki kayıt okunamadı; bu çıktı için kayıt ve sunucu aktarım durumu doğrulanamadı.';
-      else if (!sameStoredValues) syncText = 'Ekrandaki değerler cihazdaki kayıtlı FR.65 verisiyle eşleşmiyor; bu çıktının aktarım durumu doğrulanamadı.';
+      if (!recordAvailable) syncText = 'Kayıt okunamadı; bu çıktının yedek durumu doğrulanamadı.';
+      else if (!sameStoredValues) syncText = 'Ekrandaki değerler kayıtlı FR.65 verisiyle eşleşmiyor; bu çıktının yedek durumu doğrulanamadı.';
       else if (syncStatus === 'protected') syncText = `${syncSummary.korunan} kayıt yedeklenmedi.`;
       else if (syncStatus === 'pending') syncText = `Yedeklenmedi; ${syncSummary.bekleyen} kayıt yedeklenmeyi bekliyor.`;
       else if (syncStatus === 'synced') syncText = 'Yedeklendi.';
-      else syncText = 'Senkron durumu okunamadı; bu çıktı için sunucu eşitliği doğrulanamadı.';
+      else syncText = 'Senkron durumu okunamadı; bu çıktının yedek durumu doğrulanamadı.';
     }
     const total = AVES_TEKNIK_DOSYA_FORM.countFr65Capture(
       { forms: { FR65: { values: screenValues } } }, reportRecord.tahrik_tipi);
@@ -1095,7 +1095,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
   if (restoreDraft) restoreDraft.onclick = async event => {
     event.currentTarget.disabled = true;
     try {
-      if (!confirm('Bu cihazdaki FR.65 taslağı, ekranda gösterilen güncel FR.65 değerlerinin yerine yazılacak ve denetim geçmişine kaydedilecek. Geri yükleyelim mi?')) return;
+      if (!confirm('Duran FR.65 taslağı, ekranda gösterilen güncel FR.65 değerlerinin yerine yazılacak ve denetim geçmişine kaydedilecek. Geri yükleyelim mi?')) return;
       const latest = await DB.get('denetimler', d.id);
       const freshDraft = AVES_FORM_DRAFT_JOURNAL.readFr65Capture(localStorage, d.id, API.email);
       if (!latest || !fr65SahaKaydiMi(latest) || !canEditDenetim(latest) ||
@@ -1103,7 +1103,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
           !freshDraft || freshDraft.ts !== ownCaptureDraft?.ts ||
           freshDraft.writerId !== ownCaptureDraft?.writerId ||
           freshDraft.payload?.saha_veri_akisi !== 'fr65_saha_v1') {
-        toast('Kayıt veya cihaz taslağı bu sırada değişmiş. Hiçbir veri ezilmedi; ekranı yenileyip yeniden kontrol edin.');
+        toast('Kayıt veya taslak bu sırada değişmiş. Hiçbir veri ezilmedi; ekranı yenileyip yeniden kontrol edin.');
         await renderFr65SahaKaydi(await DB.get('denetimler', d.id));
         return;
       }
@@ -1126,11 +1126,11 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
         },
       });
       AVES_FORM_DRAFT_JOURNAL.clearFr65CaptureIfOwner(localStorage, d.id, API.email, freshDraft.ts, freshDraft.writerId || null);
-      toast('Cihazdaki FR.65 taslağı geri yüklendi ve denetim geçmişine kaydedildi');
+      toast('FR.65 taslağı geri yüklendi ve denetim geçmişine kaydedildi');
       await showDenetim(d.id);
     } catch (error) {
       console.warn('FR.65 cihaz taslağı geri yüklenemedi; taslak korundu', error);
-      toast(error.message || 'Taslak geri yüklenemedi; cihazdaki kopya korundu');
+      toast(error.message || 'Taslak geri yüklenemedi; dosya duruyor');
     } finally {
       if (document.getElementById('fr65RestoreDraft')) document.getElementById('fr65RestoreDraft').disabled = false;
     }
@@ -1157,7 +1157,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
       if (saved) { ownsCaptureDraft = true; lastCaptureDraftTs = draftTs; }
       if (!saved && !draftWarningShown) {
         draftWarningShown = true;
-        toast('Taslak cihaz günlüğüne yazılamadı; alanı kaydetmek için bağlantı durumunu kontrol edin');
+        toast('Taslak yazılamadı; alanı kaydetmek için bağlantı durumunu kontrol edin');
       }
       status('Kaydetme bekleniyor…');
       if (saveTimer) clearTimeout(saveTimer);
@@ -1230,7 +1230,7 @@ async function renderFr65SahaKaydi(initialDenetim = null) {
     };
   }
   if (canEdit && draftDiffers && draftIsFr65) {
-    status('Cihazdaki kaydedilmemiş FR.65 taslağı bulundu · geri yükleniyor…');
+    status('Kaydedilmemiş FR.65 taslağı bulundu · geri yükleniyor…');
     editVersion++;
     persistValues(editVersion).catch(() => {});
   }

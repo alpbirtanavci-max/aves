@@ -89,7 +89,7 @@ async function kapanisOzetiniGoster(yeniDurum) {
         await localWrite('denetimler', latest, 'denetimler');
       } catch (error) {
         confirmButton.disabled = false;
-        toast('Form gözden geçirme kaydı cihazda saklanamadı');
+        toast('Form gözden geçirme kaydı saklanamadı');
         console.error('Form seti gözden geçirme kaydı başarısız', error);
         return;
       }
@@ -175,7 +175,7 @@ async function tamamlanmisDenetimOzetiniGoster(denetim, kaynakSatirlar = []) {
   const takipVar = !!d.takip_onceki_denetim_id || (await DB.all('denetimler')).some(item => item.takip_onceki_denetim_id === d.id);
   const tarihGoster = (value) => value ? new Date(value).toLocaleString('tr-TR') : '';
   const arsivDurumu = d.fotograf_arsiv_temizlendi_at
-    ? `Sunucu ve cihaz kopyaları temizlendi · ${d.fotograf_arsiv_temizlenen_adet || 0} fotoğraf · ${tarihGoster(d.fotograf_arsiv_temizlendi_at)}${d.fotograf_arsiv_temizlendi_by ? ` · ${d.fotograf_arsiv_temizlendi_by}` : ''}`
+    ? `Kopyalar temizlendi · ${d.fotograf_arsiv_temizlenen_adet || 0} fotoğraf · ${tarihGoster(d.fotograf_arsiv_temizlendi_at)}${d.fotograf_arsiv_temizlendi_by ? ` · ${d.fotograf_arsiv_temizlendi_by}` : ''}`
     : `${fotograflar.length} fotoğraf kayıtlı${bekleyenFotograflar ? ` · ${bekleyenFotograflar} aktarım bekliyor` : ''}`;
   const sonIndirme = d.fotograf_arsiv_son_indirme_at
     ? `Son ZIP indirme: ${tarihGoster(d.fotograf_arsiv_son_indirme_at)}${d.fotograf_arsiv_son_indirme_by ? ` · ${d.fotograf_arsiv_son_indirme_by}` : ''}`
@@ -293,6 +293,7 @@ async function showOzet() {
     await DB.allByIndex('saha', 'byDenetim', currentDenetimId)
   )).sort(siraKarsilastir);
   const { items: inspectionOutbox, cakisma: conflictSync, korunan: protectedSync } = await Sync.denetimSyncOzeti(currentDenetimId);
+  const yedeksizFoto = (await DB.allByIndex('fotograflar', 'byDenetim', currentDenetimId)).filter(f => !f.deleted_at && f.sync_status === 'pending').length;
   const bad = rows.filter(r => r.durum === 'Olumsuz bulgu');
   const bakilmadi = rows.filter(r => !isFlowComplete(r));
   const icNotlar = rows.filter(icKontrolNotuVar);
@@ -373,10 +374,10 @@ async function showOzet() {
       <div class="onay-satir"><span>Son değiştiren</span><b>${esc(lastActor || 'Kayıt yok')}</b></div>
       ${durum === 'Çalışma Tamamlandı' ? `<div class="integrity-card ok"><b>Sonuç özeti</b><small>${currentIntegrity.summary.uygun} Uygun · ${currentIntegrity.summary.uygun_degil} Uygun Değil · ${currentIntegrity.summary.uygulanmaz} Uygulanmaz</small></div>` : ''}
       <div class="integrity-card ${integrityMatches ? 'ok' : 'pending'}"><b>${integrityMatches ? '✓ Bütünlük özeti doğrulandı' : 'Bütünlük özeti henüz kesinleşmedi'}</b><small>${d.butunluk_hash ? esc(d.butunluk_hash.slice(0,16)) + '…' : 'Çalışma tamamlanınca parmak izi kaydedilir'} · ${currentIntegrity.summary.uygun}/${rows.length} uygun · ${currentIntegrity.summary.uygun_degil} uygun değil · ${currentIntegrity.summary.uygulanmaz} uygulanmaz</small></div>
-      <div class="local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length ? 'pending' : 'ok')}">${protectedSync
+      <div class="local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length || yedeksizFoto ? 'pending' : 'ok')}">${protectedSync
         ? `⚠ ${protectedSync} kayıt yedeklenmedi; hiçbir kayıt silinmedi`
-        : inspectionOutbox.length
-          ? `Yedeklenmedi · ${inspectionOutbox.length} kayıt · internet gelince kendiliğinden yedeklenir`
+        : inspectionOutbox.length || yedeksizFoto
+          ? `Yedeklenmedi · ${[inspectionOutbox.length ? `${inspectionOutbox.length} kayıt` : null, yedeksizFoto ? `${yedeksizFoto} fotoğraf` : null].filter(Boolean).join(', ')} · internet gelince kendiliğinden yedeklenir`
           : '✓ Yedeklendi'}</div>
       ${denetimFormDurumu ? `<div class="integrity-card"><b>Denetim Formu · Modül ${denetimFormDurumu.modul}</b><small>${denetimFormDurumu.ozet.started} formda veri kaydı var; bu sayı tamamlanma veya uygunluk göstergesi değildir.</small><button type="button" class="btn btn-ghost" id="ozDenetimFormu">Denetim formunu aç</button></div>` : ''}
       ${kapanis}

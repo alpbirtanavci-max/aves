@@ -74,7 +74,7 @@ async function erisimPaneliCiz() {
       <select class="field full" aria-label="Takibi yapacak mühendis">${secenekler(t)}</select>
       <button type="button" class="btn btn-primary" data-talep-onay="${esc(t.id)}">Onayla</button>
       <button type="button" class="btn btn-ghost" data-talep-ret="${esc(t.id)}">Reddet</button></div>`).join('')}` : ''}
-    ${erisimDurumu.devamEden.length ? `<h3>Devam eden denetimler</h3><div class="photo-help">Bitene kadar içeriği açılamaz. Sayılar sunucuya ulaşan kayıtlardır.</div>
+    ${erisimDurumu.devamEden.length ? `<h3>Devam eden denetimler</h3><div class="photo-help">Bitene kadar içeriği açılamaz. Sayılar yedeklenen kayıtlardır.</div>
       ${erisimDurumu.devamEden.map(d => `<div class="sync-review-row" data-devam="${esc(d.id)}">
       <b>${esc(d.musteri_unvani || 'Firma yok')} · ${esc(d.asansor_seri_no || '-')}</b>
       <small>${esc(d.olusturan_ad || d.olusturan_email || '')} · açıldı ${esc(zaman(d.created_at))} · son eşitleme ${esc(zaman(d.updated_at))} · ${Number(d.cevap_sayisi) || 0} cevap · ${Number(d.foto_sayisi) || 0} fotoğraf</small>
@@ -159,7 +159,7 @@ async function bekleyenKayitSayisi() {
   return (await DB.outboxCount()) + (await Sync.bekleyenFotoSayisi());
 }
 
-const devralmaUyarisi = (n) => `Bu cihazda gönderilmemiş ${n} kayıt var. Gönderilirse diğer cihazda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu cihazda devam et ve gönder.\nİptal: gönderme (kayıtlar bu cihazda kalır).`;
+const devralmaUyarisi = (n) => `Bu telefonda yedeklenmemiş ${n} kayıt var. Gönderilirse diğer telefonda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu telefonda devam et ve gönder.\nİptal: gönderme (kayıtlar yedeklenmez).`;
 
 async function girisCihaziSahiplen() {
   let karsilastirilamadi = false;

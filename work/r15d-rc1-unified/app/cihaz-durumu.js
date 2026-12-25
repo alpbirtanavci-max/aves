@@ -64,7 +64,7 @@
     if ((satir.cakisma || 0) > 0 || (satir.yetki_bekleyen || 0) > 0) seviye = 'sorunlu';
     else if (isVar && yas > 24 * SAAT) seviye = 'sessiz';
     else if (isVar) seviye = 'bekliyor';
-    if (seviye === 'sessiz') nedenler.push('cihaz 24 saatten uzun süredir haber vermedi');
+    if (seviye === 'sessiz') nedenler.push('telefon 24 saatten uzun süredir haber vermedi');
     return { seviye, nedenler, bekleSaat: Math.round(bekle * 10) / 10 };
   }
 

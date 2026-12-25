@@ -18,7 +18,7 @@
       },
       {
         durum: input.offlineReady ? 'ok' : 'pending',
-        baslik: input.offlineReady ? '✓ Bu cihaz çevrimdışı kullanıma hazır' : 'Bu cihaz çevrimdışı kullanıma hazır değil',
+        baslik: input.offlineReady ? '✓ İnternetsiz kullanıma hazır' : 'İnternetsiz kullanıma hazır değil',
         detay: input.offlineDetail || 'Hazırlık durumu henüz doğrulanmadı.',
       },
       {

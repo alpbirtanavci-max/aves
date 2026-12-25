@@ -414,7 +414,7 @@ async function runModule(browser, appUrl, modul, persona, report) {
       await p.waitForSelector('.geri-sec');
       assert.equal(await p.locator('.geri-sec:not([disabled])').count(), 0, 'var olan kayıt seçilebilir olmamalı');
       assert.equal(await p.locator('#geriYukle').isDisabled(), true);
-      assert.match(await p.locator('.backup-row').first().innerText(), /zaten var/);
+      assert.match(await p.locator('.backup-row').first().innerText(), /[Zz]aten var/);
       await p.click('.modal .close');
     });
   }

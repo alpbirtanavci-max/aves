@@ -238,8 +238,8 @@ function demoPaneliniEkle() {
   kart.className = 'form-card demo-panel';
   kart.innerHTML = `<h3>Denetim türü</h3>
     <div class="demo-secenekler">
-      <div><b>Gerçek denetim</b><small>Aşağıdaki formu doldurun; veri sunucuya gönderilir.</small></div>
-      <div><b>Demo denetim</b><small>Hazır örnek bilgilerle hemen deneyin. Yalnız bu cihazda kalır, sunucuya gönderilmez.</small>
+      <div><b>Gerçek denetim</b><small>Aşağıdaki formu doldurun; veri yedeklenir.</small></div>
+      <div><b>Demo denetim</b><small>Hazır örnek bilgilerle hemen deneyin. Yedeklenmez.</small>
         <div class="segs" id="demoModuller">
           <button type="button" class="seg" data-demo="G">Modül G</button>
           <button type="button" class="seg" data-demo="B">Modül B</button>
@@ -262,7 +262,7 @@ function demoPaneliniEkle() {
   kart.querySelector('#demoTemizle').onclick = async () => {
     const idler = await AVES_DEMO.idler();
     if (!idler.length) { toast('Silinecek demo denetim yok'); return; }
-    if (!confirm(`${idler.length} demo denetim bu cihazdan silinsin mi? Gerçek denetimlere dokunulmaz.`)) return;
+    if (!confirm(`${idler.length} demo denetim silinsin mi? Gerçek denetimlere dokunulmaz.`)) return;
     for (const id of idler) { await DB.deleteInspectionLocal(id); await AVES_DEMO.unut(id); }
     await Sync.updatePill();
     toast(`${idler.length} demo denetim silindi`);
@@ -529,15 +529,15 @@ async function sahayaHazirla(d, rows) {
       const normalized = AVES_DENETIM_FORM_SETI.normalize(d.denetim_form_kayitlari, d.teknik_dosya_kayitlari);
       fr65Okunur = !!normalized.forms?.FR65 && normalized.saha_veri_akisi === 'fr65_saha_v1';
     } catch { fr65Okunur = false; }
-    add('FR.65 form tanımı cihazda', typeof AVES_TEKNIK_DOSYA_FORM?.emptyFr65Capture === 'function' && typeof AVES_TEKNIK_DOSYA_FORM?.countFr65Capture === 'function', 'Alan ve bölüm tanımları uygulama dosyasında yüklü');
-    add('Kayıt cihazda ve okunabilir', fr65Okunur, fr65Okunur ? 'Saha verisi cihaz veritabanından okundu' : 'Kayıt okunamadı');
-    add('Cihazdaki değişiklikler sunucuya aktarıldı', fr65Outbox.length === 0,
-      fr65Outbox.length ? `${fr65Outbox.length} işlem sunucu aktarımını bekliyor — çevrimdışı çalışmayı engellemez` : 'Bekleyen aktarım yok', true);
+    add('FR.65 form tanımı hazır', typeof AVES_TEKNIK_DOSYA_FORM?.emptyFr65Capture === 'function' && typeof AVES_TEKNIK_DOSYA_FORM?.countFr65Capture === 'function', 'Alan ve bölüm tanımları uygulama dosyasında yüklü');
+    add('Kayıt okunabilir', fr65Okunur, fr65Okunur ? 'Saha verisi okundu' : 'Kayıt okunamadı');
+    add('Değişiklikler yedeklendi', fr65Outbox.length === 0,
+      fr65Outbox.length ? `${fr65Outbox.length} kayıt yedeklenmedi — çevrimdışı çalışmayı engellemez` : 'Bekleyen aktarım yok', true);
   } else if (formsOnly) {
-    add(`Modül ${denetimFormModulu(d)} form seti cihazda`, formKeys.length > 0, `${formKeys.length} uygulanabilir form`);
+    add(`Modül ${denetimFormModulu(d)} form seti hazır`, formKeys.length > 0, `${formKeys.length} uygulanabilir form`);
     add('Form şemaları eksiksiz', formKeys.every(key => !!AVES_DENETIM_FORM_SETI.FORMS[key]), 'Uygulanabilir tüm form tanımları yüklü');
   } else {
-    add('Denetim maddeleri cihazda', rows.length > 0, `${rows.length} madde`);
+    add('Denetim maddeleri hazır', rows.length > 0, `${rows.length} madde`);
     add('Madde kimlikleri eksiksiz ve benzersiz', itemIds.every(Boolean) && uniqueIds.size === rows.length, `${uniqueIds.size}/${rows.length}`);
     add('Madde snapshot alanları hazır', rows.every(r => r.id && r.denetim_id === d.id && r.bolum && r.kontrol_basligi), 'Kimlik, bölüm ve kontrol metni');
     add('Kütüphane manifesti doğrulandı', !!manifest && manifest.count === library.length && !!manifest.content_hash, manifest ? `${library.length} madde · ${String(manifest.content_hash || '').slice(0,12)}…` : 'Manifest yok');
@@ -547,21 +547,21 @@ async function sahayaHazirla(d, rows) {
   if (!technicalPdf) {
     add('Teknik dosya PDF çevrimdışı kullanımı', true, 'PDF eklenmedi — isteğe bağlı');
   } else if (!technicalPdf.blob) {
-    add('Teknik dosya PDF çevrimdışı kullanımı', false, 'PDF bu cihazda değil; denetim içinden indirin', true);
+    add('Teknik dosya PDF çevrimdışı kullanımı', false, 'PDF indirilmemiş; denetim içinden indirin', true);
   } else {
     let pdfReaderReady = false;
     let pdfReaderDetail = 'PDF okuyucu dosyaları henüz hazır değil';
     try {
       await AVES_TEKNIK_PDF.prepareOfflineReader();
       pdfReaderReady = true;
-      pdfReaderDetail = 'PDF bu cihazda; yerel metin okuyucu dosyaları önbelleğe alındı';
+      pdfReaderDetail = 'PDF indirilmiş; metin okuyucu dosyaları önbelleğe alındı';
     } catch (error) { pdfReaderDetail = String(error?.message || pdfReaderDetail); }
     add('Teknik dosya PDF çevrimdışı kullanımı', pdfReaderReady, pdfReaderDetail, true);
   }
   if (technicalPdf) {
     const pdfSynced = technicalPdf.sync_status === 'synced';
     add('Teknik dosya PDF eşitleme durumu', pdfSynced,
-      pdfSynced ? 'PDF sunucuda eşitlenmiş' : `${technicalPdf.sync_error || 'PDF aktarımı bekliyor'} — cihazdaki kopya korunuyor`, true);
+      pdfSynced ? 'PDF yedeklenmiş' : `${technicalPdf.sync_error || 'PDF aktarımı bekliyor'} — dosya duruyor`, true);
   }
 
   const profileVerifiedAt = await DB.kvGet('profile_verified_at');
@@ -677,7 +677,7 @@ function sahayaHazirlikSonucuGoster(result) {
         const mark = check.ok ? '✓' : (check.advisory ? '⚠' : '✕');
         return `<div class="preflight-row ${cls}"><span>${mark}</span><div><b>${esc(check.name)}</b><small>${esc(check.detail || '')}</small></div></div>`;
       }).join('')}</div>
-      <div class="photo-help">${result.ready ? 'Bu denetim bu cihazda hazır. Cihazdaki yerel kopya, sunucu doğrulanana kadar korunur.' : 'Kırmızı kontroller düzelmeden bu cihaz “Çevrimdışı çalışmaya hazır” olarak işaretlenmez.'} Sarı kontroller uyarıdır, hazırlığı engellemez.
+      <div class="photo-help">${result.ready ? 'Bu denetim internetsiz çalışmaya hazır.' : 'Kırmızı kontroller düzelmeden denetim “Çevrimdışı çalışmaya hazır” olarak işaretlenmez.'} Sarı kontroller uyarıdır, hazırlığı engellemez.
       <br><br><b>⚠ Sinyalsiz bölgeye girmeden önce uygulamayı açın ve kapatmayın.</b> Uygulama açık/arka planda kalırsa (görev listesinden atılmadıysa) internet olmadan sorunsuz çalışır. Ama tamamen kapatılmış bir uygulamanın sinyalsiz bir yerde yeniden açılması — ana ekrana eklenmiş olsa bile — garanti değildir; bu bilinen bir tarayıcı kısıtıdır, hazırlık kontrolü bunu değiştiremez.
       <br><br><b>Uygulama hiç açılmazsa:</b> panik yapmayın, veri kaybolmaz. Kurumun kâğıt yedek prosedürünü izleyin (sonucu not alın), sinyale çıkınca uygulamaya işleyin.</div>
     </div>`;
