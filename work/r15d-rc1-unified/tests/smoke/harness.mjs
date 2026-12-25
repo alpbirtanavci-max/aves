@@ -58,7 +58,14 @@ export async function newSession(browser, appUrl, profile) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message + ' @ ' + String(e.stack).split(String.fromCharCode(10)).slice(1, 3).join(' | ')));
-  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  page.on('console', m => {
+    if (m.type() !== 'error') return;
+    const url = m.location().url;
+    // Sahte kesinti (fake.state.offline) yoldaki arka plan isteğini yarıda keser ve tarayıcı bunu konsola yazar.
+    // Kesintiyi test kendisi yaratıyor; yakalanmayan hata olsaydı ayrıca pageerror olarak görünürdü.
+    if (m.text() === 'Failed to load resource: net::ERR_INTERNET_DISCONNECTED') return;
+    errors.push('console: ' + m.text() + ' @ ' + url);
+  });
   await page.goto(appUrl);
   return { fake, context, page, errors };
 }
