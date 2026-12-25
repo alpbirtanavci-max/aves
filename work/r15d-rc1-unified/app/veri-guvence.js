@@ -38,43 +38,43 @@
     if (korunan > 0) {
       return {
         seviye: 'sorun',
-        baslik: `⚠ ${korunan} kayıt sunucuya GİTMEDİ (inceleme gerekiyor)`,
-        detay: `Verileriniz bu cihazda korunuyor ama sunucuda yok. Senkron Merkezi’nden inceleyin.${not}`,
+        baslik: `⚠ ${korunan} kayıt yedeklenmedi`,
+        detay: `Yazdıklarınız duruyor. Üstteki Senkron düğmesine dokunun.${not}`,
         eylem: 'merkez',
       };
     }
     if (toplam > 0 && !cevrimici) {
       return {
         seviye: 'cevrimdisi',
-        baslik: `Çevrimdışı · ${parcalar} yalnızca bu cihazda`,
-        detay: `Bağlantı gelince otomatik gönderilir.${not}`,
+        baslik: `İnternet yok · ${parcalar} yedeklenmedi`,
+        detay: `İnternet gelince kendiliğinden yedeklenir.${not}`,
         eylem: null,
       };
     }
     if (toplam > 0 && yas !== null && yas >= esik) {
       return {
         seviye: 'uyari',
-        baslik: `⚠ ${parcalar} ${sure(yas)}dır SUNUCUDA DEĞİL`,
-        detay: `Bu cihaz çevrimiçi ama veriler gönderilemedi. Şimdi göndermeyi deneyin; olmazsa yedek alın.${not}`,
+        baslik: `⚠ ${parcalar} ${sure(yas)}dır YEDEKLENMEDİ`,
+        detay: `İnternet var ama yedekleme yapılamadı. Şimdi göndermeyi deneyin; olmazsa yedek alın.${not}`,
         eylem: 'gonder',
       };
     }
     if (toplam > 0) {
-      return { seviye: 'bekliyor', baslik: `Sunucuya gönderiliyor · ${parcalar}`, detay: `Birkaç saniye içinde tamamlanır.${not}`, eylem: null };
+      return { seviye: 'bekliyor', baslik: `Yedekleniyor · ${parcalar}`, detay: `Birkaç saniye içinde tamamlanır.${not}`, eylem: null };
     }
     const d = g.dogrulama || null;
     if (d && d.ok === false) {
       return {
         seviye: 'sorun',
-        baslik: '⚠ Sunucudaki kopya bu cihazdakinden FARKLI',
-        detay: `${(d.farklar || []).slice(0, 3).join(' · ') || 'Fark ayrıntısı yok'}. Yedek alıp Senkron Merkezi’ni açın.${not}`,
+        baslik: '⚠ Yedek ekrandakinden FARKLI',
+        detay: `${(d.farklar || []).slice(0, 3).join(' · ') || 'Fark ayrıntısı yok'}. Yedek alıp üstteki Senkron düğmesine dokunun.${not}`,
         eylem: 'merkez',
       };
     }
     if (d && d.ok === true) {
-      return { seviye: 'guvende', baslik: `✓ Sunucuda doğrulandı${saatMetni(d.at) ? ` · ${saatMetni(d.at)}` : ''}`, detay: `Cihaz ve sunucu kopyaları aynı.${not}`, eylem: null };
+      return { seviye: 'guvende', baslik: `✓ Yedeklendi${saatMetni(d.at) ? ` · ${saatMetni(d.at)}` : ''}`, detay: `Yedek doğrulandı.${not}`, eylem: null };
     }
-    return { seviye: 'guvende', baslik: '✓ Tüm işlemler sunucuya gönderildi', detay: `Henüz karşılaştırmalı doğrulama yapılmadı.${not}`, eylem: null };
+    return { seviye: 'guvende', baslik: '✓ Yedeklendi', detay: `Henüz karşılaştırmalı doğrulama yapılmadı.${not}`, eylem: null };
   }
 
   const kanonik = deger => {
@@ -98,14 +98,14 @@
   // yerel/sunucu: { durum, maddeler: [{ madde_id, durum }], formlar: object|null }
   function karsilastir(yerel, sunucu) {
     const farklar = [];
-    if (!sunucu) return { ok: false, farklar: ['Denetim sunucuda bulunamadı'] };
-    if ((yerel.durum || null) !== (sunucu.durum || null)) farklar.push(`Denetim durumu: cihaz “${yerel.durum}” · sunucu “${sunucu.durum}”`);
+    if (!sunucu) return { ok: false, farklar: ['Denetim yedekte bulunamadı'] };
+    if ((yerel.durum || null) !== (sunucu.durum || null)) farklar.push(`Denetim durumu: ekranda “${yerel.durum}” · yedekte “${sunucu.durum}”`);
     const yerelHarita = new Map((yerel.maddeler || []).map(m => [m.madde_id, m.durum || null]));
     const sunucuHarita = new Map((sunucu.maddeler || []).map(m => [m.madde_id, m.durum || null]));
     const eksik = [...yerelHarita.keys()].filter(id => !sunucuHarita.has(id)).length;
     const fazla = [...sunucuHarita.keys()].filter(id => !yerelHarita.has(id)).length;
-    if (eksik) farklar.push(`${eksik} madde sunucuda yok`);
-    if (fazla) farklar.push(`${fazla} madde yalnız sunucuda`);
+    if (eksik) farklar.push(`${eksik} madde yedeklenmemiş`);
+    if (fazla) farklar.push(`${fazla} madde yalnız yedekte`);
     let farkliSonuc = 0;
     for (const [id, d] of yerelHarita) if (sunucuHarita.has(id) && sunucuHarita.get(id) !== d) farkliSonuc++;
     if (farkliSonuc) farklar.push(`${farkliSonuc} maddenin sonucu farklı`);

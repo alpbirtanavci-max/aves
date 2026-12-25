@@ -122,6 +122,7 @@ export function createFakeSupabase({ profile, now = () => new Date().toISOString
           .filter(d => d.olusturan_email !== profile.email && d.denetim_durumu !== 'Çalışma Tamamlandı' && !d.ilk_tamamlanma_at)
           .map(d => ({ ...d, cevap_sayisi: tables.saha_kontrol.filter(r => r.denetim_id === d.id && r.durum).length, foto_sayisi: 0 }))));
       }
+      if (rpc[1] === 'aves_silinmis_mi') return route.fulfill(json(200, (state.silinen || []).includes(arg.p_id)));
       if (rpc[1] === 'aves_denetim_sil') {
         const k = tables.denetimler.findIndex(d => d.id === arg.p_id);
         if (!yonetim || k < 0 || tables.denetimler[k].ilk_tamamlanma_at) return route.fulfill(json(403, { message: 'yetki yok' }));

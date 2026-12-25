@@ -81,9 +81,9 @@
 
   function syncLabel(status) {
     return ({
-      synced: '✓ Cihaz ve sunucu eşitlendi',
-      pending: 'Sunucu aktarımı bekliyor',
-      protected: 'Sunucu aktarımı incelemede',
+      synced: '✓ Yedeklendi',
+      pending: 'Yedeklenmedi',
+      protected: 'Yedeklenemedi',
       unknown: 'Senkron durumu doğrulanamadı',
     })[status] || 'Senkron durumu doğrulanamadı';
   }
@@ -273,7 +273,7 @@ ${sections}
 ${c.values && root.AVES_FR65_SEMA ? root.AVES_FR65_SEMA.build(c.values, report.sections.length + 1) : ''}
 ${c.missing ? renderMissing(c.missing) : ''}
 ${renderCorrections(c.duzeltmeler)}
-<div class="disc">Bu çıktı sahada kaydedilen bilgilerin özetidir. Uygunluk veya belgelendirme kararı içermez ve resmî denetim sonuç raporunun yerine geçmez.<div class="integrity-note">Mühür, cihazdaki FR.65 saha değerleri ve bütünlük özetinde yer alan denetim kimliğini doğrular; indirilen PDF dosyasının elektronik imzası değildir.</div></div>
+<div class="disc">Bu çıktı sahada kaydedilen bilgilerin özetidir. Uygunluk veya belgelendirme kararı içermez ve resmî denetim sonuç raporunun yerine geçmez.<div class="integrity-note">Mühür, kayıtlı FR.65 saha değerleri ve bütünlük özetinde yer alan denetim kimliğini doğrular; indirilen PDF dosyasının elektronik imzası değildir.</div></div>
 <div class="foot"><span>AVES Saha Denetim · ${esc(c.surum || '')} · Oluşturulma ${esc(c.olusturuldu || '')}</span>${c.muhurKisa && integrityState === 'valid' ? `<span class="muhur">Kayıt mührü ${esc(c.muhurKisa)}</span>` : ''}</div>
 </div></body></html>`;
   }

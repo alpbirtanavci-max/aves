@@ -74,7 +74,7 @@ async function erisimPaneliCiz() {
       <select class="field full" aria-label="Takibi yapacak mühendis">${secenekler(t)}</select>
       <button type="button" class="btn btn-primary" data-talep-onay="${esc(t.id)}">Onayla</button>
       <button type="button" class="btn btn-ghost" data-talep-ret="${esc(t.id)}">Reddet</button></div>`).join('')}` : ''}
-    ${erisimDurumu.devamEden.length ? `<h3>Devam eden denetimler</h3><div class="photo-help">Bitene kadar içeriği açılamaz. Sayılar sunucuya ulaşan kayıtlardır.</div>
+    ${erisimDurumu.devamEden.length ? `<h3>Devam eden denetimler</h3><div class="photo-help">Bitene kadar içeriği açılamaz. Sayılar yedeklenen kayıtlardır.</div>
       ${erisimDurumu.devamEden.map(d => `<div class="sync-review-row" data-devam="${esc(d.id)}">
       <b>${esc(d.musteri_unvani || 'Firma yok')} · ${esc(d.asansor_seri_no || '-')}</b>
       <small>${esc(d.olusturan_ad || d.olusturan_email || '')} · açıldı ${esc(zaman(d.created_at))} · son eşitleme ${esc(zaman(d.updated_at))} · ${Number(d.cevap_sayisi) || 0} cevap · ${Number(d.foto_sayisi) || 0} fotoğraf</small>
@@ -159,7 +159,7 @@ async function bekleyenKayitSayisi() {
   return (await DB.outboxCount()) + (await Sync.bekleyenFotoSayisi());
 }
 
-const devralmaUyarisi = (n) => `Bu cihazda gönderilmemiş ${n} kayıt var. Gönderilirse diğer cihazda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu cihazda devam et ve gönder.\nİptal: gönderme (kayıtlar bu cihazda kalır).`;
+const devralmaUyarisi = (n) => `Bu telefonda yedeklenmemiş ${n} kayıt var. Gönderilirse diğer telefonda sonradan girdiğiniz cevapların üzerine yazabilir.\n\nTamam: bu telefonda devam et ve gönder.\nİptal: gönderme (kayıtlar yedeklenmez).`;
 
 async function girisCihaziSahiplen() {
   let karsilastirilamadi = false;
@@ -175,7 +175,7 @@ async function girisCihaziSahiplen() {
     }
   } catch { /* sunucu kuralı yoksa ya da bağlantı zayıfsa giriş engellenmez */ }
   // Eski cevaplar karşılaştırılmadan gönderilmez: cihaz pasif kalır, "Bu cihazda devam et" ile yeniden denenir.
-  if (karsilastirilamadi) { await cihazDurumunuYaz(true); toast('Sunucuya ulaşılamadı; kayıtlar gönderilmedi'); return; }
+  if (karsilastirilamadi) { await cihazDurumunuYaz(true); toast('Bağlantı kurulamadı; kayıtlar yedeklenmedi'); return; }
   await cihaziSahiplen();
 }
 
@@ -190,10 +190,10 @@ function oturumBandiCiz(dustu) {
   bant.id = 'oturumBandi';
   bant.className = 'sync-review-row';
   bant.setAttribute('role', 'alert');
-  bant.innerHTML = '<b>Oturumunuz düştü</b><small>Kayıtlar gönderilmiyor; cihazda korunuyor. Yeniden giriş yapın.</small><button type="button" class="btn btn-primary" id="oturumGiris">Giriş yap</button>';
+  bant.innerHTML = '<b>Oturumunuz düştü</b><small>Kayıtlar yedeklenmiyor; silinmez. Yeniden giriş yapın.</small><button type="button" class="btn btn-primary" id="oturumGiris">Giriş yap</button>';
   document.getElementById('app').before(bant);
   bant.querySelector('button').onclick = async () => {
-    if (!navigator.onLine) { toast('Giriş için internet bağlantısı gerekir; kayıtlar cihazda korunuyor'); return; }
+    if (!navigator.onLine) { toast('Giriş için internet bağlantısı gerekir; yazdıklarınız duruyor'); return; }
     try { await UI.flushPendingEdits(); } catch { /* form taslağı ayrıca korunur */ }
     UI.showLogin();
   };
@@ -207,7 +207,7 @@ function cihazBandiCiz(pasif) {
   bant.id = 'cihazBandi';
   bant.className = 'sync-review-row';
   bant.setAttribute('role', 'alert');
-  bant.innerHTML = '<b>Bu hesap başka bir cihazda açık</b><small>Bu cihazdaki kayıtlar gönderilmiyor; silinmez.</small><button type="button" class="btn btn-primary" id="cihazDevam">Bu cihazda devam et</button>';
+  bant.innerHTML = '<b>Bu hesap başka bir telefonda açık</b><small>Buradaki yeni kayıtlar yedeklenmiyor; silinmez.</small><button type="button" class="btn btn-primary" id="cihazDevam">Bu telefonda devam et</button>';
   document.getElementById('app').before(bant);
   bant.querySelector('button').onclick = async () => {
     if (!navigator.onLine) { toast('Bunun için internet bağlantısı gerekir'); return; }
@@ -216,9 +216,9 @@ function cihazBandiCiz(pasif) {
     // Gönderim açılmadan önce ayrılır. Karşılaştırılamazsa devralınmaz: eski cevap yeninin üzerine yazabilir.
     if (bekleyen > 0) {
       try { await Sync.devralmaCakismalariniAyir(); }
-      catch { toast('Sunucuya ulaşılamadı; yeniden deneyin'); return; }
+      catch { toast('Bağlantı kurulamadı; yeniden deneyin'); return; }
     }
     if (await cihaziSahiplen()) await Sync.full();
-    else toast('Sunucuya ulaşılamadı; yeniden deneyin');
+    else toast('Bağlantı kurulamadı; yeniden deneyin');
   };
 }

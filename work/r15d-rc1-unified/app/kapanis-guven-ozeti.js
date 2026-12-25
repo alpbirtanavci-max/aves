@@ -18,13 +18,13 @@
       },
       {
         durum: input.offlineReady ? 'ok' : 'pending',
-        baslik: input.offlineReady ? '✓ Bu cihaz çevrimdışı kullanıma hazır' : 'Bu cihaz çevrimdışı kullanıma hazır değil',
+        baslik: input.offlineReady ? '✓ İnternetsiz kullanıma hazır' : 'İnternetsiz kullanıma hazır değil',
         detay: input.offlineDetail || 'Hazırlık durumu henüz doğrulanmadı.',
       },
       {
         durum: korunanIslemler ? 'error' : (bekleyenIslemler ? 'pending' : 'ok'),
-        baslik: korunanIslemler ? 'Aktarım inceleme gerektiriyor' : (bekleyenIslemler ? 'Kayıt aktarımı bekliyor' : '✓ Cihaz ve sunucu kayıtları eşit'),
-        detay: `${bekleyenIslemler ? `${bekleyenIslemler} kayıt aktarım bekliyor` : 'Kayıt aktarımı tamam'}${korunanIslemler ? ` · ${korunanIslemler} kayıt inceleme gerektiriyor` : ''}`,
+        baslik: korunanIslemler ? 'Yedeklenemeyen kayıt var' : (bekleyenIslemler ? 'Yedeklenmedi' : '✓ Yedeklendi'),
+        detay: `${bekleyenIslemler ? `${bekleyenIslemler} kayıt yedeklenmeyi bekliyor` : 'Bekleyen kayıt yok'}${korunanIslemler ? ` · ${korunanIslemler} kayıt yedeklenemedi` : ''}`,
       },
       {
         durum: bekleyenFotograflar ? 'pending' : 'ok',

@@ -114,8 +114,8 @@ async function fotografBlob(foto) {
 }
 
 async function fotografDepodanSil(objectPath) {
-  if (!objectPath) throw new Error('Fotoğrafın sunucu yolu bulunamadı');
-  if (await cihazPasifMi()) throw new Error('Bu hesap başka bir cihazda açık; fotoğraf silinmedi');
+  if (!objectPath) throw new Error('Fotoğrafın yedek yolu bulunamadı');
+  if (await cihazPasifMi()) throw new Error('Bu hesap başka bir telefonda açık; fotoğraf silinmedi');
   // Supabase Storage silme API'si bucket endpoint'ine JSON prefixes listesi ister.
   // Dosya yoluna boş gövdeli DELETE, Content-Type: application/json nedeniyle 400 döner.
   const response = await API.authFetch('/storage/v1/object/denetim-fotograflari', {
@@ -176,7 +176,7 @@ async function fotografSekmesi() {
   // indirdiğinden pratik farkın azı kalıyor.
   const kameraIleFotografCek = async (kat) => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      toast('Bu cihazda/tarayıcıda uygulama içi kamera desteklenmiyor — Galeriden ekle\'yi kullanın');
+      toast('Bu telefonda/tarayıcıda uygulama içi kamera desteklenmiyor — Galeriden ekle\'yi kullanın');
       return;
     }
     let stream;
@@ -277,7 +277,7 @@ async function fotografSekmesi() {
           if (remove) remove.onclick = async () => {
             if (!confirm('Bu fotoğraf kaldırılsın mı?')) return;
             if (foto.sync_status !== 'pending' && !navigator.onLine) {
-              toast('Bu fotoğraf zaten sunucuya yüklenmiş — silmek için internet gerekiyor, bağlantı gelince tekrar deneyin');
+              toast('Bu fotoğraf zaten yedeklenmiş — silmek için internet gerekiyor, bağlantı gelince tekrar deneyin');
               return;
             }
             remove.disabled = true;
@@ -328,9 +328,9 @@ async function fotografSekmesi() {
         await fotografArsivIsaretle({ fotograf_arsiv_son_indirme_at: new Date().toISOString(),
           fotograf_arsiv_son_indirme_by: Profile.name || API.email || null });
         toast(`${tumFotograflar.length} fotoğraf arşivlendi`);
-        if (Profile.canArchivePhotos && confirm('İndirilen fotoğraf arşivini güvenli bir yerde depoladınız mı? Depoladıysanız sunucudaki kopyaları silebilirim.')) {
+        if (Profile.canArchivePhotos && confirm('İndirilen fotoğraf arşivini güvenli bir yerde depoladınız mı? Depoladıysanız yedekteki kopyaları silebilirim.')) {
           const silinecek = tumFotograflar.length;
-          if (confirm(`${silinecek} fotoğrafın sunucu ve cihaz kopyaları kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?`)) {
+          if (confirm(`${silinecek} fotoğrafın bütün kopyaları kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?`)) {
             downloadAll.textContent = `Siliniyor 0/${silinecek}`;
             let silinen = 0;
             let basarisiz = 0;

@@ -28,10 +28,10 @@
       if (!id || typeof id !== 'string') return { ...bas, durum: 'gecersiz', neden: 'Kayıt kimliği yok', yuklenebilir: false };
       if (gorulen.has(id)) return { ...bas, durum: 'tekrar', neden: 'Yedekte aynı kayıt iki kez var', yuklenebilir: false };
       gorulen.add(id);
-      if (ctx.yerelIdler.has(id)) return { ...bas, durum: 'zaten_var', neden: 'Cihazda zaten var; üzerine yazılmaz', yuklenebilir: false };
+      if (ctx.yerelIdler.has(id)) return { ...bas, durum: 'zaten_var', neden: 'Zaten var; üzerine yazılmaz', yuklenebilir: false };
       if (ctx.bekleyenSilme.has(id)) return { ...bas, durum: 'silme_bekliyor', neden: 'Bu kaydın silme işlemi senkron bekliyor; önce senkronu tamamlayın', yuklenebilir: false };
       if (!ctx.gorunebilir(d)) return { ...bas, durum: 'yetki', neden: 'Bu hesabın bu kaydı görme yetkisi yok', yuklenebilir: false };
-      return { ...bas, durum: 'geri_yuklenebilir', neden: 'Cihazda yok; geri yüklenebilir', yuklenebilir: true };
+      return { ...bas, durum: 'geri_yuklenebilir', neden: 'Burada yok; geri yüklenebilir', yuklenebilir: true };
     });
     return { kayitlar, yuklenebilirSayisi: kayitlar.filter(k => k.yuklenebilir).length };
   }

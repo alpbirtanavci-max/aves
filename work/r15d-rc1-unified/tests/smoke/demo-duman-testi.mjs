@@ -108,7 +108,7 @@ try {
     await p.waitForTimeout(1500);
     assert.equal(await outbox(), 0, 'demo için kuyruk üretilmemeli');
     assert.ok(sunucuBos(), 'sunucuya demo verisi gitmemeli');
-    await until(async () => { const b = await bar(); return b.seviye === 'demo' && /DEMO denetim · yalnızca bu cihazda/.test(b.metin); }, 'çubuk DEMO demedi');
+    await until(async () => { const b = await bar(); return b.seviye === 'demo' && /DEMO denetim · gerçek değildir/.test(b.metin); }, 'çubuk DEMO demedi');
   });
 
   await report.step('demo G: madde işaretle → cihazda kalır, kuyruk ve sunucu boş; eşitleme yerel veriyi EZMEZ', async () => {
@@ -156,7 +156,7 @@ try {
     assert.equal(await p.evaluate(id => AVES_DEMO.mu(id), id), false);
     await until(async () => sunucu.denetimler.some(r => r.id === id), 'gerçek denetim sunucuya gitmedi');
     await until(async () => { await p.evaluate(() => Sync.full()); return (await outbox()) === 0; }, 'gerçek kuyruk boşalmadı');
-    await until(async () => { const b = await bar(); return b.seviye === 'guvende' && /Sunucuda doğrulandı/.test(b.metin); }, 'gerçek denetim doğrulanmadı');
+    await until(async () => { const b = await bar(); return b.seviye === 'guvende' && /Yedeklendi/.test(b.metin); }, 'gerçek denetim doğrulanmadı');
     assert.equal(sunucu.denetimler.length, 1, 'sunucuda yalnız gerçek denetim olmalı');
     assert.ok(sunucu.denetimler.every(r => !/DEMO/.test(r.musteri_unvani)), 'demo sunucuya sızmış');
   });

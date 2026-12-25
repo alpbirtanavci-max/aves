@@ -41,15 +41,16 @@ async function fr65OzetiniGoster(denetimId, { onClose = null } = {}) {
       const guncel = await fr65ButunlukOzetiHesapla(await DB.get('denetimler', d.id) || d);
       const sonKayit = await DB.get('denetimler', d.id) || d;
       const muhurGecerli = !!sonKayit.butunluk_hash && sonKayit.butunluk_hash === guncel.hash;
-      const senkron = sync.korunan ? `⚠ ${sync.korunan} işlem cihazda korumada`
-        : sync.bekleyen ? `Cihaza kaydedildi · ${sync.bekleyen} işlem sunucuyu bekliyor`
-        : '✓ Cihaz ve sunucu eşit';
+      const foto = (await DB.allByIndex('fotograflar', 'byDenetim', d.id)).filter(f => !f.deleted_at && f.sync_status === 'pending').length;
+      const senkron = sync.korunan ? `⚠ ${sync.korunan} kayıt yedeklenmedi`
+        : sync.bekleyen || foto ? `Yedeklenmedi · ${[sync.bekleyen ? `${sync.bekleyen} kayıt` : null, foto ? `${foto} fotoğraf` : null].filter(Boolean).join(', ')}`
+        : '✓ Yedeklendi';
       const el = ov.querySelector('#fr65OzetDurum');
       if (el) {
-        el.className = `fr65-ozet-durum ${sync.korunan ? 'error' : (sync.bekleyen ? 'pending' : 'ok')}`;
+        el.className = `fr65-ozet-durum ${sync.korunan ? 'error' : (sync.bekleyen || foto ? 'pending' : 'ok')}`;
         el.textContent = `${senkron}${muhurGecerli ? ' · mühür geçerli' : (sonKayit.butunluk_hash ? ' · ⚠ mühür eşleşmiyor' : '')}${arsivli ? ' · arşivde' : ''}`;
       }
-      if (!sync.korunan && !sync.bekleyen) clearInterval(durumZamani);
+      if (!sync.korunan && !sync.bekleyen && !foto) clearInterval(durumZamani);
     } catch (error) { console.warn('FR.65 özet durumu okunamadı', error); }
   };
   durumuYenile();
@@ -64,7 +65,7 @@ async function fr65OzetiniGoster(denetimId, { onClose = null } = {}) {
       if (!isaretli) {
         if (latest.denetim_durumu !== 'Çalışma Tamamlandı') { toast('Arşiv işareti yalnız kapatılmış kayıtta konabilir'); arsivToggle.disabled = false; return; }
         const sonYedek = await DB.kvGet(`fr65_yedek_${latest.id}`);
-        if (!sonYedek && !confirm('Bu kayıt için bu cihazdan yedek indirilmedi. Yedeksiz arşive aktarıldı olarak işaretlemek önerilmez. Yine de işaretlensin mi?')) { arsivToggle.disabled = false; return; }
+        if (!sonYedek && !confirm('Bu kayıt için yedek dosyası indirilmedi. Yedeksiz arşive aktarıldı olarak işaretlemek önerilmez. Yine de işaretlensin mi?')) { arsivToggle.disabled = false; return; }
       }
       const expectedUpdatedAt = latest.updated_at;
       const now = new Date().toISOString();
@@ -96,7 +97,7 @@ async function fr65SahaKaydiniSil(denetim, button = null) {
   const id = String(denetim.id || '');
   const kimlik = `${denetim.musteri_unvani || 'Firma yok'} · ${denetim.asansor_seri_no || 'Seri no yok'}`;
   if (await AVES_DEMO.mu(id)) {
-    if (!confirm(`DEMO kaydı “${kimlik}” silinsin mi? (Yalnız bu cihazda; sunucuda zaten yok.)`)) return;
+    if (!confirm(`DEMO kaydı “${kimlik}” silinsin mi? (Yedeği yok; geri getirilemez.)`)) return;
     await DB.deleteInspectionLocal(id);
     await AVES_DEMO.unut(id);
     await Sync.updatePill();
@@ -105,7 +106,7 @@ async function fr65SahaKaydiniSil(denetim, button = null) {
     return;
   }
   if (!confirm(`“${kimlik}” FR.65 saha kaydı ve bağlı verileri silinsin mi?`)) return;
-  if (!confirm('Sunucudan ve bu cihazdan silinecek. Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir. Emin misiniz?')) return;
+  if (!confirm('Silinecek. Kayıt 30 gün yedekte saklanır; bu süre içinde yönetim geri yükletebilir. Emin misiniz?')) return;
   if (!navigator.onLine || !API.loggedIn) {
     toast('Denetimi silmek için internet bağlantısı gerekli; kayıt korunuyor');
     return;
@@ -152,13 +153,13 @@ async function fr65SahaKaydiniSil(denetim, button = null) {
     // Bekleyen işlem de yoksa cihazdaki artık kopya, kullanıcı onayıyla yalnız cihazdan kaldırılır.
     const sunucudaYok = serverRows.length === 0;
     if (sunucudaYok) {
-      if (!confirm('Bu kayıt sunucuda bulunamadı (daha önce silinmiş olabilir). Yalnız bu cihazdaki kopya kaldırılsın mı? Kayıt başka yerde yoksa geri getirilemez.')) {
+      if (!confirm('Bu kaydın yedeği bulunamadı (daha önce silinmiş olabilir). Kayıt kaldırılsın mı? Kayıt başka yerde yoksa geri getirilemez.')) {
         if (button) { button.disabled = false; button.textContent = '🗑 Sil'; }
         return;
       }
     } else {
       if (serverRows.length !== 1 || !serverRows[0].updated_at) {
-        throw new Error('Kayıt sunucuda doğrulanamadı; cihazdaki kayıt korunuyor.');
+        throw new Error('Kayıt doğrulanamadı; silinmedi.');
       }
       if (String(serverRows[0].updated_at) !== String(latest.updated_at || '')) {
         throw new Error('Kayıt başka bir oturumda değiştirilmiş. Listeyi yenileyip tekrar kontrol edin; silme yapılmadı.');
@@ -169,7 +170,7 @@ async function fr65SahaKaydiniSil(denetim, button = null) {
         await API.del('denetimler', `id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(serverRows[0].updated_at)}`);
       } catch (error) { deleteError = error; }
       const remaining = await API.select('denetimler', `select=id&id=eq.${encodeURIComponent(id)}&limit=1`);
-      if (remaining.length) throw deleteError || new Error('Sunucu silme işlemini doğrulamadı; kayıt cihazda korundu.');
+      if (remaining.length) throw deleteError || new Error('Silme doğrulanamadı; kayıt duruyor.');
     }
 
     await DB.deleteInspectionLocal(id);
@@ -197,32 +198,32 @@ async function fr65SahaKaydiniSil(denetim, button = null) {
 async function cevrimdisiHazirlikDurumu(d, rows = []) {
   if (fr65SahaKaydiMi(d)) {
     const fr65Marker = await DB.kvGet(`offline_ready_${d.id}`);
-    if (!fr65Marker || fr65Marker.fr65 !== true) return { ready: false, detail: 'Bu cihazda hazırlık kontrolü yapılmadı.' };
-    if (fr65Marker.device_id !== await getDeviceId()) return { ready: false, detail: 'Hazırlık başka bir cihazda yapılmış.' };
-    if (fr65Marker.app_build_id !== APP_VERSION) return { ready: false, detail: 'Uygulama güncellendi; bu cihazda tekrar kontrol edilmeli.' };
-    return { ready: true, detail: 'FR.65 formu ve gerekli uygulama dosyaları bu cihazda doğrulandı. Girişler her durumda önce cihaza yazılır.', checkedAt: fr65Marker.checked_at };
+    if (!fr65Marker || fr65Marker.fr65 !== true) return { ready: false, detail: 'Hazırlık kontrolü yapılmadı.' };
+    if (fr65Marker.device_id !== await getDeviceId()) return { ready: false, detail: 'Hazırlık başka bir telefonda yapılmış.' };
+    if (fr65Marker.app_build_id !== APP_VERSION) return { ready: false, detail: 'Uygulama güncellendi; tekrar kontrol edilmeli.' };
+    return { ready: true, detail: 'FR.65 formu ve gerekli uygulama dosyaları doğrulandı. Yazdıklarınız internet olmasa da kaydedilir.', checkedAt: fr65Marker.checked_at };
   }
   if (!sahaUygulamaModuluGMi(d)) {
     return { ready: false, detail: 'Bu kayıt Modül G değil; bu uygulamada açılamaz.' };
   }
   const marker = await DB.kvGet(`offline_ready_${d.id}`);
-  if (!marker) return { ready: false, detail: 'Bu cihazda hazırlık kontrolü yapılmadı.' };
-  if (marker.device_id !== await getDeviceId()) return { ready: false, detail: 'Hazırlık başka bir cihazda yapılmış.' };
-  if (marker.app_build_id !== APP_VERSION) return { ready: false, detail: 'Uygulama güncellendi; bu cihazda tekrar kontrol edilmeli.' };
+  if (!marker) return { ready: false, detail: 'Hazırlık kontrolü yapılmadı.' };
+  if (marker.device_id !== await getDeviceId()) return { ready: false, detail: 'Hazırlık başka bir telefonda yapılmış.' };
+  if (marker.app_build_id !== APP_VERSION) return { ready: false, detail: 'Uygulama güncellendi; tekrar kontrol edilmeli.' };
   if (!rows.length && formOdakliDenetimMi(d, rows)) {
     const formKeys = modulFormSeti(d).map(form => form.key);
     const formSetHash = await sha256Hex(formKeys.join('|'));
-    if (marker.forms_only !== true) return { ready: false, detail: 'Form seti için bu cihazda çevrimdışı hazırlık kontrolü yapılmadı.' };
-    if (!formKeys.length || marker.form_set_key_hash !== formSetHash) return { ready: false, detail: 'Bu modülün form seti bu cihazdaki hazırlık kaydıyla eşleşmiyor.' };
-    return { ready: true, detail: `${formKeys.length} form tanımı ve gerekli uygulama dosyaları bu cihazda doğrulandı.`, checkedAt: marker.checked_at };
+    if (marker.forms_only !== true) return { ready: false, detail: 'Form seti için çevrimdışı hazırlık kontrolü yapılmadı.' };
+    if (!formKeys.length || marker.form_set_key_hash !== formSetHash) return { ready: false, detail: 'Bu modülün form seti hazırlık kaydıyla eşleşmiyor.' };
+    return { ready: true, detail: `${formKeys.length} form tanımı ve gerekli uygulama dosyaları doğrulandı.`, checkedAt: marker.checked_at };
   }
-  if (!rows.length) return { ready: false, detail: 'Checklist maddeleri bu cihazda bulunmuyor.' };
-  if (rows.length !== marker.expected_item_count) return { ready: false, detail: `${rows.length}/${marker.expected_item_count} madde cihazda.` };
+  if (!rows.length) return { ready: false, detail: 'Checklist maddeleri henüz inmemiş.' };
+  if (rows.length !== marker.expected_item_count) return { ready: false, detail: `${rows.length}/${marker.expected_item_count} madde hazır.` };
   const itemSetHash = await sha256Hex(rows.map(row => row.madde_id).sort().join('|'));
-  if (itemSetHash !== marker.item_set_hash) return { ready: false, detail: 'Cihazdaki madde kümesi hazırlanan kopyayla eşleşmiyor.' };
+  if (itemSetHash !== marker.item_set_hash) return { ready: false, detail: 'Madde kümesi hazırlanan kopyayla eşleşmiyor.' };
   return {
     ready: true,
-    detail: `${rows.length} madde ve gerekli uygulama dosyaları bu cihazda doğrulandı.`,
+    detail: `${rows.length} madde ve gerekli uygulama dosyaları doğrulandı.`,
     checkedAt: marker.checked_at,
   };
 }

@@ -35,7 +35,7 @@ async function registerServiceWorkerWithUpdateChoice() {
     banner.id = 'swUpdateBanner';
     banner.className = 'update-banner';
     banner.setAttribute('role', 'status');
-    banner.innerHTML = `<span><b>Yeni uygulama sürümü hazır</b>Açık çalışma cihazda korunur. Güncellemeyi uygun olduğunuzda uygulayın.</span>
+    banner.innerHTML = `<span><b>Yeni uygulama sürümü hazır</b>Açık çalışmanız korunur. Güncellemeyi uygun olduğunuzda uygulayın.</span>
       <button type="button" class="update-later">Sonra</button>
       <button type="button" class="update-now">Şimdi güncelle</button>`;
     banner.querySelector('.update-later').onclick = () => banner.remove();
@@ -127,7 +127,7 @@ window.addEventListener('pagehide', flushOnHide);
   document.getElementById('btnLogout').onclick = async () => {
     // İnternet yokken çıkılırsa yeniden giriş yapılamaz; cihazdaki denetimlere de ulaşılamaz.
     if (!navigator.onLine) { alert('İnternet yokken çıkış yapılmaz: yeniden giriş yapamazsınız. Bağlantı gelince tekrar deneyin.'); return; }
-    if (confirm('Çıkış yapılsın mı? Cihazdaki veriler korunur, ama yeniden giriş için internet gerekir. Sinyal zayıfsa çıkmayın.')) { await API.logout(); Profile.clear(); document.getElementById('cihazBandi')?.remove(); UI.showLogin(); }
+    if (confirm('Çıkış yapılsın mı? Yazdıklarınız durur, ama yeniden giriş için internet gerekir. Sinyal zayıfsa çıkmayın.')) { await API.logout(); Profile.clear(); document.getElementById('cihazBandi')?.remove(); UI.showLogin(); }
   };
   // Satır içi onclick CSP (script-src 'self') tarafından engellendiği için burada bağlanır.
   document.getElementById('syncPill').onclick = () => Sync.manual();

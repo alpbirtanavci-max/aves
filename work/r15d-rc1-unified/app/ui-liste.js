@@ -150,7 +150,7 @@ async function showList({ arkaPlan = false } = {}) {
       <div id="dlist">${denetimler.length ? '' : '<div class="empty">Görüntüleyebileceğiniz denetim yok.<br>Denetçiler yalnızca kendi denetimlerini görür.</div>'}</div>
       <div class="empty hidden" id="listNoResult">Arama ölçütlerine uyan denetim bulunamadı.</div>
       <div id="erisimPanel"></div>
-      <div class="backup-bar"><button type="button" class="backup-link" id="btnYedekSec">💾 Yedek al…</button><button type="button" class="backup-link" id="btnYedekGeri">📂 Yedekten geri yükle…</button><button type="button" class="backup-link" id="btnTanilama">🩺 Tanılama bilgisini paylaş</button>${Profile.canSeeAllInspections ? '<button type="button" class="backup-link" id="btnCihazDurum">📡 Cihaz senkron durumları</button>' : ''}</div>
+      <div class="backup-bar"><button type="button" class="backup-link" id="btnYedekSec">💾 Yedek al…</button><button type="button" class="backup-link" id="btnYedekGeri">📂 Yedekten geri yükle…</button><button type="button" class="backup-link" id="btnTanilama">🩺 Tanılama bilgisini paylaş</button>${Profile.canSeeAllInspections ? '<button type="button" class="backup-link" id="btnCihazDurum">📡 Telefon yedekleme durumları</button>' : ''}</div>
       <div class="about-note">Bu uygulama saha kontrol yardımcısıdır; resmi muayene formu veya rapor yerine geçmez.</div>
     </div>`;
   app.style.pointerEvents = '';
@@ -197,7 +197,7 @@ async function showList({ arkaPlan = false } = {}) {
     const fr65Stats = fr65Capture ? fr65SahaIstatistigi(d) : null;
     const offlineState = (modulG || fr65Capture)
       ? await cevrimdisiHazirlikDurumu(d, denetimRows)
-      : { ready: false, detail: 'Saha verisi cihazda yerel olarak saklanır; çevrimdışı yazılabilir.' };
+      : { ready: false, detail: 'Saha verisi internetsiz de yazılabilir.' };
     const canEdit = supported && canEditDenetim(d);
     const tamamlandi = d.denetim_durumu === 'Çalışma Tamamlandı';
     const gozden = d.denetim_durumu === 'Gözden Geçirme';
@@ -226,14 +226,14 @@ async function showList({ arkaPlan = false } = {}) {
              <span class="pill ${tamamlandi ? 'ok' : 'total'}">${tamamlandi ? 'Saha kaydı kapatıldı' : (gozden ? 'Düzenleme açık' : 'Veri toplama sürüyor')}</span>
              ${tamamlandi && d.arsive_aktarildi_at ? '<span class="pill ok">📁 arşivde</span>' : ''}
              ${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}
-             <span class="pill cached">📱 cihazda</span>`
+             `
           : formOnly
           ? `<span class="pill total">${formStats.ozet.started}/${formStats.ozet.total} formda kayıt</span>
              <span class="pill na">Madde checklisti kullanılmıyor</span>
              <span class="pill ${tamamlandi ? 'ok' : 'total'}">${tamamlandi ? 'Çalışma tamamlandı' : (gozden ? 'Gözden geçirme' : 'Devam ediyor')}</span>
              ${tamamlandi && d.arsive_aktarildi_at ? '<span class="pill ok">📁 arşivde</span>' : ''}
              ${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}
-             <span class="pill cached">📱 cihazda</span>`
+             `
           : st
           ? `<span class="pill total">${st.ok + st.bad + st.na}/${st.toplam}</span>
              <span class="pill ok">${st.ok} uygun</span>
@@ -242,8 +242,8 @@ async function showList({ arkaPlan = false } = {}) {
              <span class="pill ${tamamlandi ? 'ok' : 'total'}">${tamamlandi ? 'Çalışma tamamlandı' : (gozden ? 'Gözden geçirme' : 'Devam ediyor')}</span>
              ${tamamlandi && d.arsive_aktarildi_at ? '<span class="pill ok">📁 arşivde</span>' : ''}
              ${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}
-             <span class="pill cached">📱 cihazda</span>`
-          : `<span class="pill na">maddeler cihazda değil — açınca iner</span>${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}`}</div>
+             `
+          : `<span class="pill na">maddeler açınca yüklenir</span>${canEdit ? '' : '<span class="pill readonly">Salt okunur</span>'}`}</div>
         ${(modulG || fr65Capture)
           ? `<div class="offline-card-state ${offlineState.ready ? 'ok' : 'no'}"><b>${offlineState.ready ? '✓ Çevrimdışı çalışmaya hazır' : '⚠ Çevrimdışı çalışmaya hazır değil'}</b><small>${esc(offlineState.detail)}</small></div>`
           : '<div class="unsupported-card-note">Eski kayıt korundu; bu uygulamada açılmaz. B/E/H1 formları Form Doldurucu programında yürütülür.</div>'}`;
@@ -262,7 +262,7 @@ async function showList({ arkaPlan = false } = {}) {
     const badge = document.createElement('div');
     badge.className = `prep-badge ${eksik.length ? 'no' : 'ok'}`;
     badge.innerHTML = `<div><b>Sahaya Hazırlık · ${hazirSayi}/${hazirlikAktif.length} denetim hazır</b>` +
-      `<small>${eksik.length ? `${eksik.length} denetim çevrimdışı çalışmaya hazır değil` : 'Tüm aktif denetimler bu cihazda çevrimdışı çalışmaya hazır'}</small></div>` +
+      `<small>${eksik.length ? `${eksik.length} denetim çevrimdışı çalışmaya hazır değil` : 'Tüm aktif denetimler internetsiz çalışmaya hazır'}</small></div>` +
       (eksik.length ? '<button class="btn btn-ghost" id="prepVerifyAll">Tümünü doğrula</button>' : '');
     dl.insertBefore(badge, dl.firstChild);
     const btnPrep = document.getElementById('prepVerifyAll');
@@ -439,7 +439,7 @@ async function takipDenetimiOlustur(kaynak) {
     throw new Error('Bu uygulamada yalnız Modül G denetimlerine bağlı takip kaydı oluşturulabilir');
   }
   const kaynakRows = (await DB.allByIndex('saha', 'byDenetim', kaynak.id)).sort(siraKarsilastir);
-  if (!kaynakRows.length) throw new Error('Önceki denetimin maddeleri bu cihazda bulunmuyor');
+  if (!kaynakRows.length) throw new Error('Önceki denetimin maddeleri henüz inmemiş');
   if (!canStartFollowup(kaynak, kaynakRows)) throw new Error('Takip denetimi oluşturma yetkiniz yok');
   const takipKaynakRows = kaynakRows;
 
@@ -612,7 +612,7 @@ function showFr65OnayEkrani(f) {
       // Çevrimiçiyken yeni kaydın sunucu sürümü eşlenene kadar (en çok 5 sn) bekle; kullanıcı hemen
       // seri no / alan girerse ilk düzenleme yanlış sürüme dayanıp çakışma vermesin.
       if (navigator.onLine && API.loggedIn) {
-        button.textContent = 'Sunucuya kaydediliyor…';
+        button.textContent = 'Kaydediliyor…';
         try { await Promise.race([Sync.pushOutbox(), new Promise(resolve => setTimeout(resolve, 5000))]); }
         catch (error) { console.warn('Yeni FR.65 kaydı hemen senkronlanamadı; arka planda denenecek', error.message); }
       }
@@ -729,7 +729,7 @@ async function olusturFr65Kaydi(f) {
   };
   if (f.demo) await AVES_DEMO.kaydet(d.id); // demo: ilk yazmadan ÖNCE işaretlenir; sunucuya hiç gitmez
   await localWrite('denetimler', d, 'denetimler', { insert_only: true });
-  toast('FR.65 saha veri kaydı cihazda oluşturuldu');
+  toast('FR.65 saha veri kaydı oluşturuldu');
   return d.id;
 }
 

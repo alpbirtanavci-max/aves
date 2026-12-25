@@ -12,10 +12,10 @@ async function refreshSyncState() {
   const { items: inspectionOutbox, cakisma: conflictSync, korunan: protectedSync, bekleyen: waitingSync } = await Sync.denetimSyncOzeti(currentDenetimId);
   element.className = `local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length || fotografBekleyenSayisi ? 'pending' : 'ok')}`;
   element.textContent = protectedSync
-    ? `⚠ ${protectedSync} işlem cihazda korumada · ${conflictSync ? 'Çakışma veya yetki' : 'Yetki'} incelemesi gerekiyor`
+    ? `⚠ ${protectedSync} kayıt yedeklenmedi · üstteki düğmeye dokunun`
     : waitingSync || fotografBekleyenSayisi
-      ? `✓ Cihaza kaydedildi · ${[waitingSync ? `${waitingSync} işlem` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} sunucu aktarımı bekliyor`
-      : '✓ Cihaz ve sunucu eşit · Bekleyen işlem yok';
+      ? `Yedeklenmedi · ${[waitingSync ? `${waitingSync} kayıt` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} · internet gelince kendiliğinden yedeklenir`
+      : '✓ Yedeklendi';
 }
 
 function gorselDosyalari(referans) {
@@ -354,7 +354,7 @@ async function seriNumaralariGoster() {
   ov.innerHTML = `<div class="modal serial-modal">
       <button class="close" aria-label="Kapat">×</button>
       <h3>Ekipman seri numaraları</h3>
-      <div class="photo-help">${esc(SERI_NUMARASI_YARDIMI)} Bilgiler fotoğraflardan bağımsızdır ve çevrimdışı olarak cihazda saklanır.</div>
+      <div class="photo-help">${esc(SERI_NUMARASI_YARDIMI)} Bilgiler fotoğraflardan bağımsızdır ve çevrimdışı da saklanır.</div>
       <div class="serial-groups">${SERI_GRUPLARI.map(groupHTML).join('')}</div>
       ${canEdit ? '<button class="btn btn-primary" id="serialSave">Kaydet ve kapat</button>' : '<button class="btn btn-primary" id="serialClose">Kapat</button>'}
     </div>`;
@@ -409,7 +409,7 @@ async function seriNumaralariGoster() {
       if (formReviewCleared && formOdakliDenetimMi(d, await DB.allByIndex('saha', 'byDenetim', d.id))) await renderDenetim();
     } catch (error) {
       closing = false;
-      toast('Seri numaraları cihazda kaydedilemedi; ekran açık bırakıldı');
+      toast('Seri numaraları kaydedilemedi; ekran açık bırakıldı');
       console.error('Seri numarası kaydı başarısız', error);
     }
   };

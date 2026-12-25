@@ -562,6 +562,134 @@ try {
     await temizle();
   });
 
+  await report.step('yönetici silmiş denetim, bekleyen değişikliği olsa da telefondan kendiliğinden kalkar', async () => {
+    await temizle();
+    const sil = 'dddddddd-0000-4000-8000-000000000001', kalir = 'dddddddd-0000-4000-8000-000000000002';
+    await offline(true);
+    await p.evaluate(async ([asil, ids]) => {
+      const ornek = await DB.get('denetimler', asil);
+      for (const yeni of ids) await DB.put('denetimler', { ...ornek, id: yeni, musteri_unvani: 'Silinen ' + yeni.slice(-1) });
+      await DB.outboxAdd({ op: 'upsert', table: 'denetimler', rows: [{ ...ornek, id: ids[0] }], inspection_id: ids[0], ts: Date.now() });
+    }, [id, [sil, kalir]]);
+    s.fake.state.silinen = [sil];
+    await offline(false);
+    await until(async () => {
+      await p.evaluate(() => Sync.full());
+      return p.evaluate(async sil => !(await DB.get('denetimler', sil)) && !(await DB.outboxAll()).some(i => i.inspection_id === sil), sil);
+    }, 'silinen denetim telefonda kaldı', 30000);
+    assert.ok(!sunucu.some(r => r.id === sil), 'silinen denetim sunucuya geri yazıldı');
+    assert.ok(await p.evaluate(k => DB.get('denetimler', k), kalir), 'silinmemiş (henüz yedeklenmemiş) kayıt da kaldırıldı');
+    await p.evaluate(k => DB.deleteInspectionLocal(k), kalir);
+  });
+
+  await report.step('yedekten bilerek geri yüklenen kayıt, sunucuda "silinmiş" görünse de kaldırılmaz', async () => {
+    const geri = 'dddddddd-0000-4000-8000-000000000003';
+    await offline(true);
+    await p.evaluate(async ([asil, geri]) => {
+      const ornek = await DB.get('denetimler', asil);
+      await DB.put('denetimler', { ...ornek, id: geri, musteri_unvani: 'Geri yüklenen' });
+      await DB.kvSet('geri_yuklenen_ids', [geri]);
+    }, [id, geri]);
+    s.fake.state.silinen = [geri];
+    await offline(false);
+    await p.evaluate(() => Sync.full());
+    await bosalt();
+    assert.ok(await p.evaluate(k => DB.get('denetimler', k), geri), 'geri yüklenen kayıt kaldırıldı');
+    await p.evaluate(k => DB.deleteInspectionLocal(k), geri);
+    s.fake.state.silinen = [];
+  });
+
+  // Silinme senaryoları için: mevcut FR.65 kaydının yeni kimlikli bir kopyasını telefona koyar.
+  const kopyaKoy = (yeni, ad) => p.evaluate(async ([asil, yeni, ad]) => {
+    const ornek = await DB.get('denetimler', asil);
+    await DB.put('denetimler', { ...ornek, id: yeni, musteri_unvani: ad, denetim_durumu: 'Devam Ediyor', arsive_aktarildi_at: null, updated_at: new Date().toISOString() });
+  }, [id, yeni, ad]);
+  const telefondaVar = k => p.evaluate(async k => !!(await DB.get('denetimler', k)), k);
+
+  await report.step('açık ekrandaki denetim silinirse kullanıcı listeye döner, ekranda takılmaz', async () => {
+    await temizle();
+    const acik = 'dddddddd-0000-4000-8000-000000000004';
+    await kopyaKoy(acik, 'Açıkken silinen');
+    await p.evaluate(k => showDenetim(k), acik);
+    await p.waitForSelector('#fr65Back');
+    // Yazı, sunucu "silindi" dedikten hemen sonra girilir: otomatik kayıt henüz tetiklenmemiştir.
+    await p.evaluate(key => {
+      const asil = API.rpc;
+      API.rpc = async (ad, arg) => {
+        const sonuc = await asil(ad, arg);
+        if (ad === 'aves_silinmis_mi' && sonuc === true) {
+          const input = document.querySelector(`[data-fr65-capture-key="${key}"] input[data-fr65-capture-prop="field_value"]`);
+          input.value = '41';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          API.rpc = asil;
+        }
+        return sonuc;
+      };
+    }, alanlar[0]);
+    assert.ok(await p.evaluate(k => !document.querySelector(`[data-fr65-capture-key="${k}"] input[data-fr65-capture-prop="field_value"]`).disabled, alanlar[0]), 'sınama kaydı yazılabilir değil');
+    s.fake.state.silinen = [acik];
+    await until(async () => { await p.evaluate(() => Sync.full()); return !(await telefondaVar(acik)); }, 'açık silinen denetim telefonda kaldı', 30000);
+    await until(() => p.evaluate(() => currentView === 'list' && !currentDenetimId), 'silinen denetimin ekranında takılı kaldı');
+    s.fake.state.silinen = [];
+  });
+
+  await report.step('geri yüklenen kayıt yedeklendikten sonra yine silinirse telefondan kalkar', async () => {
+    const geri = 'dddddddd-0000-4000-8000-000000000005';
+    await kopyaKoy(geri, 'Geri yüklenip yedeklenen');
+    await p.evaluate(k => DB.kvSet('geri_yuklenen_ids', [k]), geri);
+    sunucu.push({ ...sunucu.find(r => r.id === id), id: geri });
+    await until(async () => { await p.evaluate(() => Sync.full()); return p.evaluate(async k => !((await DB.kvGet('geri_yuklenen_ids')) || []).includes(k), geri); }, 'muafiyet listeden çıkmadı', 30000);
+    sunucu.splice(sunucu.findIndex(r => r.id === geri), 1);
+    s.fake.state.silinen = [geri];
+    await until(async () => { await p.evaluate(() => Sync.full()); return !(await telefondaVar(geri)); }, 'yeniden silinen kayıt telefonda kaldı', 30000);
+    s.fake.state.silinen = [];
+  });
+
+  await report.step('mühendiste geri yükleme muafiyeti yoktur: silinen kayıt takılı kalmaz', async () => {
+    const geri = 'dddddddd-0000-4000-8000-000000000006';
+    await p.evaluate(() => Object.defineProperty(Profile, 'canSeeAllInspections', { configurable: true, get: () => false }));
+    try {
+      await kopyaKoy(geri, 'Mühendisin geri yüklediği');
+      await p.evaluate(k => DB.kvSet('geri_yuklenen_ids', [k]), geri);
+      s.fake.state.silinen = [geri];
+      await until(async () => { await p.evaluate(() => Sync.full()); return !(await telefondaVar(geri)); }, 'silinen kayıt mühendiste takılı kaldı', 30000);
+    } finally {
+      await p.evaluate(() => Object.defineProperty(Profile, 'canSeeAllInspections', { configurable: true, get: () => true }));
+      s.fake.state.silinen = [];
+    }
+  });
+
+  await report.step('silinen kayıt kaldırılırken başka kaydın "reddedildi" uyarısı durur', async () => {
+    const sil = 'dddddddd-0000-4000-8000-000000000007', diger = 'dddddddd-0000-4000-8000-000000000008';
+    await kopyaKoy(sil, 'Silinecek');
+    await kopyaKoy(diger, 'Reddedilen');
+    await p.evaluate(async k => {
+      await DB.outboxAdd({ op: 'upsert', table: 'denetimler', rows: [{ id: k }], inspection_id: k, sync_status: 'rejected', ts: Date.now() });
+      await DB.kvSet('sync_warning', { kind: 'rejected', message: 'x', ts: Date.now() });
+    }, diger);
+    s.fake.state.silinen = [sil];
+    await until(async () => { await p.evaluate(() => Sync.full()); return !(await telefondaVar(sil)); }, 'silinen kayıt kalkmadı', 30000);
+    assert.ok(await p.evaluate(() => DB.kvGet('sync_warning')), 'başka kaydın uyarısı silindi');
+    s.fake.state.silinen = [];
+    await kuyruguSil();
+    await p.evaluate(async k => { await DB.kvDel('sync_warning'); await DB.deleteInspectionLocal(k); }, diger);
+  });
+
+  await report.step('yedeklenmemiş fotoğraf varken özet "Yedeklendi" demez', async () => {
+    await temizle();
+    await p.evaluate(k => showDenetim(k), id); // özet, açık FR.65 ekranının raporunu kullanır
+    await p.waitForSelector('#fr65Back');
+    await offline(true);
+    await p.evaluate(async k => {
+      await DB.put('fotograflar', { id: 'dddddddd-0000-4000-8000-0000000000f1', denetim_id: k, sync_status: 'pending', mime_type: 'image/png' });
+      await fr65OzetiniGoster(k);
+    }, id);
+    await until(async () => /Yedeklenmedi.*fotoğraf/.test(await p.locator('#fr65OzetDurum').textContent()), 'özet bekleyen fotoğrafı göstermiyor');
+    await p.evaluate(() => DB.del('fotograflar', 'dddddddd-0000-4000-8000-0000000000f1'));
+    await temizle();
+    await offline(false);
+  });
+
   await report.step('sayfa hatası yok', async () => {
     // WebKit, sayfa değişirken yarıda kalan isteği kodda yakalansa da hata olarak bildirir (arka plan fotoğraf listesi).
     const hatalar = s.errors.filter(e => !/favicon|manifest|status of (400|401|403|404|409|500)|ERR_INTERNET|Failed to load resource|rest\/v1\/denetim_fotograflari\?.*access control checks/.test(e));

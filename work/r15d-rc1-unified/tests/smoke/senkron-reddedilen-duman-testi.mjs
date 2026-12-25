@@ -106,7 +106,7 @@ try {
     assert.match(await kart.innerText(), /Yeniden dene/);
     // “Yeniden dene” sunucu aynı sebeple reddettiği için kalıcı hata sürer: mesaj “tamamlandı” OLMAMALI.
     await p.click('[data-sync-duzelt]');
-    await until(async () => /hâlâ inceleme gerektiriyor/.test(await p.evaluate(() => document.querySelector('.toast, #toast')?.textContent || '')), 'reddedilen kayıt için “hâlâ inceleme” mesajı yok');
+    await until(async () => /hâlâ yedeklenemedi/.test(await p.evaluate(() => document.querySelector('.toast, #toast')?.textContent || '')), 'reddedilen kayıt için “hâlâ inceleme” mesajı yok');
     assert.doesNotMatch(await p.evaluate(() => document.querySelector('.toast, #toast')?.textContent || ''), /Senkron tamamlandı/);
     // kuyrukta geçici hata (retry) kalırsa da “tamamlandı” denmez
     const mesajlar = await p.evaluate(async () => {
@@ -118,7 +118,7 @@ try {
       return { bos, retry };
     });
     assert.equal(mesajlar.bos, 'Senkron tamamlandı');
-    assert.match(mesajlar.retry, /1 işlem gönderilemedi; cihazda korunuyor, yeniden denenecek/);
+    assert.match(mesajlar.retry, /1 işlem yedeklenemedi; duruyor, yeniden denenecek/);
     s.fake.state.dogrulaOrnek = false;
   });
 

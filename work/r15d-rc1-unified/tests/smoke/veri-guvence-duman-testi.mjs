@@ -70,7 +70,7 @@ try {
     await until(async () => sunucu.some(r => r.id === id), 'denetim sunucuya gitmedi');
     // FR.65 başlatma işlemleri kuyruğa az sonra girer; kuyruk boşalana kadar gönderimi sürdür.
     await until(async () => { await p.evaluate(() => Sync.full()); return (await p.evaluate(() => DB.outboxCount())) === 0; }, 'kuyruk boşalmadı');
-    await until(async () => { const b = await bar(); return b.seviye === 'guvende' && /Sunucuda doğrulandı/.test(b.metin); }, 'çubuk “doğrulandı” demedi');
+    await until(async () => { const b = await bar(); return b.seviye === 'guvende' && /Yedeklendi/.test(b.metin); }, 'çubuk “doğrulandı” demedi');
     const kanit = await p.evaluate(() => DB.kvGet('dogrulama_son'));
     assert.equal(kanit.ok, true);
     assert.equal(kanit.id, id);
@@ -86,7 +86,7 @@ try {
       await localWrite('denetimler', d, 'denetimler');
       await Sync.updatePill();
     }, id);
-    await until(async () => { const b = await bar(); return b.seviye === 'cevrimdisi' && /yalnızca bu cihazda/.test(b.metin); }, 'çevrimdışı uyarısı yok');
+    await until(async () => { const b = await bar(); return b.seviye === 'cevrimdisi' && /İnternet yok · .*yedeklenmedi/.test(b.metin); }, 'çevrimdışı uyarısı yok');
   });
 
   await report.step('çevrimiçi ama sunucu hata veriyor → eşikten sonra kırmızı “SUNUCUDA DEĞİL” + “Şimdi gönder”', async () => {
@@ -94,7 +94,7 @@ try {
     Object.defineProperty(s.fake.state, 'failNext', { configurable: true, get: () => () => true, set: () => {} });
     await offline(false);
     await p.evaluate(() => Sync.pushOutbox());
-    await until(async () => { const b = await bar(); return b.seviye === 'uyari' && /SUNUCUDA DEĞİL/.test(b.metin) && /Şimdi gönder/.test(b.metin); }, 'kırmızı uyarı yok');
+    await until(async () => { const b = await bar(); return b.seviye === 'uyari' && /YEDEKLENMEDİ/.test(b.metin) && /Şimdi gönder/.test(b.metin); }, 'kırmızı uyarı yok');
   });
 
   await report.step('sunucu düzelince “Şimdi gönder” veriyi yollar → çubuk yeşile döner', async () => {
@@ -264,7 +264,7 @@ try {
     // çevrimdışı işaret → yalnızca cihazda
     await offline2(true);
     await q.locator('[data-durum="Kontrol tamamlandı"]').first().click();
-    await until(async () => { const b = await bar2(); return b.seviye === 'cevrimdisi' && /yalnızca bu cihazda/.test(b.metin); }, 'G çevrimdışı uyarısı yok');
+    await until(async () => { const b = await bar2(); return b.seviye === 'cevrimdisi' && /İnternet yok · .*yedeklenmedi/.test(b.metin); }, 'G çevrimdışı uyarısı yok');
     // bağlantı gelince gider ve doğrulanır
     await offline2(false);
     await until(async () => { await q.evaluate(() => Sync.full()); return (await q.evaluate(() => DB.outboxCount())) === 0; }, 'G işareti sunucuya gitmedi', 30000);

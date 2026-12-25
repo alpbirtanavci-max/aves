@@ -227,7 +227,7 @@ try {
       await Sync.updatePill();
     }, id);
     await until(async () => (await p.locator('#veriGuvenceBar').innerText()).includes('1 fotoğraf'), 'güven çubuğu bekleyen fotoğrafı göstermiyor', 5000);
-    assert.match(await p.locator('#syncLabel').innerText(), /1 bekliyor/, 'senkron düğmesi bekleyen fotoğrafı saymıyor');
+    assert.match(await p.locator('#syncLabel').innerText(), /1 yedeklenmedi/, 'senkron düğmesi bekleyen fotoğrafı saymıyor');
     await s.context.setOffline(false);
   });
 } finally {

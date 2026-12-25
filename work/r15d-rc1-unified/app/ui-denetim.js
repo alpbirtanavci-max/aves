@@ -162,7 +162,7 @@ async function renderDenetim() {
         <button class="backlink" id="back">‹ Denetimler</button>
         <div class="inspection-actions">
           ${denetimFormDurumu ? `<button class="delbtn" id="btnDenetimFormu" title="Modül ${denetimFormDurumu.modul} için form seti veri kayıtları">📄 Denetim Formu${denetimFormDurumu.ozet.started ? ` · ${denetimFormDurumu.ozet.started} formda kayıt` : ''}</button>` : ''}
-          ${currentCanEdit && !tamamlandi ? '<button class="delbtn" id="btnSahayaHazirla" title="Bu cihazdaki çevrimdışı hazırlığı doğrula">📱 Çevrimdışı Kontrol</button>' : ''}
+          ${currentCanEdit && !tamamlandi ? '<button class="delbtn" id="btnSahayaHazirla" title="İnternetsiz çalışma hazırlığını doğrula">📱 Çevrimdışı Kontrol</button>' : ''}
           ${canReopenDenetim(d) ? '<button class="delbtn" id="btnYenidenAc" title="Düzenlemeye aç">↻ Düzenlemeye Aç</button>' : ''}
           ${tamamlandi && !formOnly ? '<button class="delbtn" id="btnYazdir" title="Resmî formu PDF veya Word olarak hazırla">Yazdır</button>' : ''}
           ${d.takip_onceki_denetim_id ? '<button class="delbtn" id="btnTakipCikti" title="Yalnız takip maddelerini yazdır">Takip Çıktısı</button>' : ''}
@@ -196,13 +196,13 @@ async function renderDenetim() {
           <small>Kaynak statüsü: ${esc(SAHA_KANIT_PLANI.kaynak)}. Bu hatırlatma şirketin onaylı risk analizi ve güvenli çalışma prosedürünün yerini almaz.</small>
         </aside>` : ''}
         <div class="offline-ready ${offlineState.ready ? 'ok' : 'pending'}"><b>${offlineState.ready
-          ? '✓ Bu cihaz çevrimdışı çalışmaya hazır'
-          : '⚠ Bu cihaz çevrimdışı çalışmaya hazır değil'}</b><small>${esc(offlineState.detail)}</small></div>
+          ? '✓ İnternetsiz çalışmaya hazır'
+          : '⚠ İnternetsiz çalışmaya hazır değil'}</b><small>${esc(offlineState.detail)}</small></div>
         <div class="local-sync-state ${protectedSync ? 'error' : (inspectionOutbox.length || fotografBekleyenSayisi ? 'pending' : 'ok')}" id="localSyncState">${protectedSync
-          ? `⚠ ${protectedSync} işlem cihazda korumada · ${conflictSync ? 'Çakışma veya yetki' : 'Yetki'} incelemesi gerekiyor`
+          ? `⚠ ${protectedSync} kayıt yedeklenmedi · üstteki düğmeye dokunun`
           : waitingSync || fotografBekleyenSayisi
-            ? `✓ Cihaza kaydedildi · ${[waitingSync ? `${waitingSync} işlem` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} sunucu aktarımı bekliyor`
-            : '✓ Cihaz ve sunucu eşit · Bekleyen işlem yok'}</div>
+            ? `Yedeklenmedi · ${[waitingSync ? `${waitingSync} kayıt` : null, fotografBekleyenSayisi ? `${fotografBekleyenSayisi} fotoğraf` : null].filter(Boolean).join(', ')} · internet gelince kendiliğinden yedeklenir`
+            : '✓ Yedeklendi'}</div>
         ${formOnly
           ? `<div class="form-record-progress"><b>${denetimFormDurumu.ozet.started}/${denetimFormDurumu.ozet.total} formda veri kaydı var</b><small>Bu sayaç kayıt varlığını gösterir; form tamlığı veya uygunluk değerlendirmesi değildir.</small></div>`
           : `<div class="progressbar"><div style="width:${rows.length ? done/rows.length*100 : 0}%"></div></div>
@@ -352,7 +352,7 @@ async function renderDenetim() {
       ov.innerHTML = `<div class="modal">
           <button class="close" aria-label="Kapat">×</button>
           <h3>Yazdır</h3>
-          <div class="photo-help">Denetim verileri, denetim tarihinde kilitlenen resmî form revizyonuna aktarılır. Kaynak denetim kaydı değiştirilmez. Çevrimdışıyken de üretebilirsiniz; form şablonu bu cihazda yoksa bir kez internete bağlanın.</div>
+          <div class="photo-help">Denetim verileri, denetim tarihinde kilitlenen resmî form revizyonuna aktarılır. Kaynak denetim kaydı değiştirilmez. Çevrimdışıyken de üretebilirsiniz; form şablonu telefonda yoksa bir kez internete bağlanın.</div>
           <div class="print-form-list">${forms.map(form => `<div class="print-form-card ${form.available ? '' : 'print-pending'}">
             <b>${esc(form.code)} · ${esc(form.revision)}</b>
             <small>${form.legacy_inferred ? 'Eski denetim · ana standarda göre mevcut resmî revizyon' : 'Denetime kilitli revizyon'}${form.available ? '' : ` · ${esc(form.reason)}`}</small>
@@ -396,7 +396,7 @@ async function renderDenetim() {
   if (btnSil) btnSil.onclick = async () => {
     if (!canDeleteDenetim(d)) { toast('Denetim silme yetkiniz yok'); return; }
     if (await AVES_DEMO.mu(d.id)) {
-      if (!confirm(`DEMO denetim “${d.musteri_unvani}” silinsin mi? (Yalnız bu cihazda; sunucuda zaten yok.)`)) return;
+      if (!confirm(`DEMO denetim “${d.musteri_unvani}” silinsin mi? (Yedeği yok; geri getirilemez.)`)) return;
       await DB.deleteInspectionLocal(d.id);
       await DB.kvDel(`offline_ready_${d.id}`);
       await AVES_DEMO.unut(d.id);
@@ -412,11 +412,11 @@ async function renderDenetim() {
       toast(`Bu denetime bağlı ${bagliTakipler.length} takip denetimi var; zincirin ana kaydı silinemez`);
       return;
     }
-    // Gönderilmemiş cevap ya da fotoğraf silinirse sunucudaki 30 günlük kopyada da bulunmaz.
+    // Gönderilmemiş cevap ya da fotoğraf silinirse 30 günlük yedekte da bulunmaz.
     const gonderilmemis = (await Sync.denetimSyncOzeti(d.id)).items.length
       + (await DB.allByIndex('fotograflar', 'byDenetim', d.id)).filter(f => f.sync_status === 'pending').length;
     if (gonderilmemis) {
-      toast(`Bu denetimde sunucuya gönderilmemiş ${gonderilmemis} kayıt var. Önce gönderin ya da Senkron Merkezi’nden çözün; silinmedi.`, 8000);
+      toast(`Bu denetimde yedeklenmemiş ${gonderilmemis} kayıt var. Önce gönderin ya da Senkron Merkezi’nden çözün; silinmedi.`, 8000);
       return;
     }
     if (fr65SahaKaydiMi(d)) {
@@ -442,7 +442,7 @@ async function renderDenetim() {
       }
     }
     if (!confirm(`"${d.musteri_unvani} · ${d.asansor_seri_no}" denetimi ve tüm maddeleri silinecek. Emin misiniz?`)) return;
-    if (!confirm('Sunucudaki kayıt 30 gün saklanır; bu süre içinde yönetim geri yükletebilir. Silinsin mi?')) return;
+    if (!confirm('Kayıt 30 gün yedekte saklanır; bu süre içinde yönetim geri yükletebilir. Silinsin mi?')) return;
     const sahaRows = await DB.allByIndex('saha', 'byDenetim', currentDenetimId);
     for (const r of sahaRows) await DB.del('saha', r.id);
     await DB.del('denetimler', currentDenetimId);
